@@ -98,6 +98,11 @@ resource "aws_iam_role_policy_attachment" "lambda_vpc_vpc" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
+resource "aws_iam_role_policy_attachment" "lambda_vpc_xray" {
+  role       = aws_iam_role.lambda_vpc.name
+  policy_arn = "arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess"
+}
+
 # Rol para L20 (fuera de VPC — DynamoDB, SES, SNS)
 resource "aws_iam_role" "lambda_l20" {
   name               = "${local.name}-lambda-l20-role"
@@ -107,6 +112,11 @@ resource "aws_iam_role" "lambda_l20" {
 resource "aws_iam_role_policy_attachment" "lambda_l20_basic" {
   role       = aws_iam_role.lambda_l20.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+resource "aws_iam_role_policy_attachment" "lambda_l20_xray" {
+  role       = aws_iam_role.lambda_l20.name
+  policy_arn = "arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess"
 }
 
 data "aws_iam_policy_document" "lambda_l20_policy" {
@@ -121,6 +131,14 @@ data "aws_iam_policy_document" "lambda_l20_policy" {
       "sqs:ChangeMessageVisibility"
     ]
     resources = [aws_sqs_queue.notificaciones.arn]
+  }
+
+  # Enviar mensajes fallidos a DLQ
+  statement {
+    sid       = "SendToDLQ"
+    effect    = "Allow"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.notificaciones_dlq.arn]
   }
 
   # DynamoDB idempotencia (lease/estado)
@@ -183,6 +201,11 @@ resource "aws_iam_role_policy_attachment" "lambda_l22_vpc" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
+resource "aws_iam_role_policy_attachment" "lambda_l22_xray" {
+  role       = aws_iam_role.lambda_l22.name
+  policy_arn = "arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess"
+}
+
 data "aws_iam_policy_document" "lambda_l22_policy" {
   statement {
     sid    = "SendMessageToQueues"
@@ -190,7 +213,8 @@ data "aws_iam_policy_document" "lambda_l22_policy" {
     actions = ["sqs:SendMessage"]
     resources = [
       aws_sqs_queue.comprobantes.arn,
-      aws_sqs_queue.notificaciones.arn
+      aws_sqs_queue.notificaciones.arn,
+      aws_sqs_queue.notificaciones_dlq.arn
     ]
   }
 
@@ -242,6 +266,29 @@ data "aws_iam_policy_document" "lambda_vpc_common_policy" {
       aws_secretsmanager_secret.nubefact.arn,
       aws_secretsmanager_secret.payment_gateway.arn,
       aws_secretsmanager_secret.webhook_signing.arn
+    ]
+  }
+
+  # Consumir q-comprobantes (L19) y enviar a DLQs
+  statement {
+    sid    = "SQSComprobantesAndDLQs"
+    effect = "Allow"
+    actions = [
+      "sqs:ReceiveMessage",
+      "sqs:DeleteMessage",
+      "sqs:GetQueueAttributes",
+      "sqs:ChangeMessageVisibility"
+    ]
+    resources = [aws_sqs_queue.comprobantes.arn]
+  }
+
+  statement {
+    sid     = "SendToDLQs"
+    effect  = "Allow"
+    actions = ["sqs:SendMessage"]
+    resources = [
+      aws_sqs_queue.notificaciones_dlq.arn,
+      aws_sqs_queue.comprobantes_dlq.arn
     ]
   }
 }
@@ -457,6 +504,12 @@ resource "aws_lambda_function" "l01" {
     target_arn = aws_sqs_queue.notificaciones_dlq.arn
   }
 
+  tracing_config {
+    mode = "Active"
+  }
+
+  kms_key_arn = aws_kms_key.main.arn
+
   environment {
     variables = {
       ENVIRONMENT      = var.environment
@@ -466,7 +519,7 @@ resource "aws_lambda_function" "l01" {
     }
   }
 
-  reserved_concurrent_executions = 100
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
 
   tags = { Name = "${local.name}-l01" }
   depends_on = [aws_cloudwatch_log_group.lambda_l01]
@@ -494,6 +547,12 @@ resource "aws_lambda_function" "l02" {
     target_arn = aws_sqs_queue.notificaciones_dlq.arn
   }
 
+  tracing_config {
+    mode = "Active"
+  }
+
+  kms_key_arn = aws_kms_key.main.arn
+
   environment {
     variables = {
       ENVIRONMENT = var.environment
@@ -502,7 +561,7 @@ resource "aws_lambda_function" "l02" {
     }
   }
 
-  reserved_concurrent_executions = 50
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags                           = { Name = "${local.name}-l02" }
   depends_on                     = [aws_cloudwatch_log_group.lambda_l02]
 }
@@ -524,8 +583,10 @@ resource "aws_lambda_function" "l03" {
     security_group_ids = local.lambda_vpc_config.security_group_ids
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, REDIS_HOST = aws_elasticache_replication_group.main.primary_endpoint_address, FUNCTION_NAME = "L03" } }
-  reserved_concurrent_executions = 100
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l03" }
   depends_on = [aws_cloudwatch_log_group.lambda_l03]
 }
@@ -545,8 +606,10 @@ resource "aws_lambda_function" "l04" {
     security_group_ids = local.lambda_vpc_config.security_group_ids
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, REDIS_HOST = aws_elasticache_replication_group.main.primary_endpoint_address, FUNCTION_NAME = "L04" } }
-  reserved_concurrent_executions = 100
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l04" }
   depends_on = [aws_cloudwatch_log_group.lambda_l04]
 }
@@ -566,8 +629,10 @@ resource "aws_lambda_function" "l05" {
     security_group_ids = local.lambda_vpc_config.security_group_ids
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, REDIS_HOST = aws_elasticache_replication_group.main.primary_endpoint_address, FUNCTION_NAME = "L05" } }
-  reserved_concurrent_executions = 100
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l05" }
   depends_on = [aws_cloudwatch_log_group.lambda_l05]
 }
@@ -587,8 +652,10 @@ resource "aws_lambda_function" "l06" {
     security_group_ids = local.lambda_vpc_config.security_group_ids
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, REDIS_HOST = aws_elasticache_replication_group.main.primary_endpoint_address, FUNCTION_NAME = "L06" } }
-  reserved_concurrent_executions = 200
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l06" }
   depends_on = [aws_cloudwatch_log_group.lambda_l06]
 }
@@ -610,8 +677,10 @@ resource "aws_lambda_function" "l07" {
     security_group_ids = local.lambda_vpc_config.security_group_ids
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, FUNCTION_NAME = "L07" } }
-  reserved_concurrent_executions = 200
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l07" }
   depends_on = [aws_cloudwatch_log_group.lambda_l07]
 }
@@ -631,8 +700,10 @@ resource "aws_lambda_function" "l08" {
     security_group_ids = local.lambda_vpc_config.security_group_ids
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, DOCS_BUCKET = aws_s3_bucket.docs.bucket, FUNCTION_NAME = "L08" } }
-  reserved_concurrent_executions = 50
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l08" }
   depends_on = [aws_cloudwatch_log_group.lambda_l08]
 }
@@ -652,8 +723,10 @@ resource "aws_lambda_function" "l09" {
     security_group_ids = local.lambda_egress_sg_ids
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, PAYMENT_SECRET_ARN = aws_secretsmanager_secret.payment_gateway.arn, FUNCTION_NAME = "L09" } }
-  reserved_concurrent_executions = 100
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l09" }
   depends_on = [aws_cloudwatch_log_group.lambda_l09]
 }
@@ -673,8 +746,10 @@ resource "aws_lambda_function" "l10" {
     security_group_ids = local.lambda_vpc_config.security_group_ids
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, WEBHOOK_SECRET_ARN = aws_secretsmanager_secret.webhook_signing.arn, FUNCTION_NAME = "L10" } }
-  reserved_concurrent_executions = 50
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l10" }
   depends_on = [aws_cloudwatch_log_group.lambda_l10]
 }
@@ -696,8 +771,10 @@ resource "aws_lambda_function" "l11" {
     security_group_ids = local.lambda_vpc_config.security_group_ids
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, REDIS_HOST = aws_elasticache_replication_group.main.primary_endpoint_address, FUNCTION_NAME = "L11" } }
-  reserved_concurrent_executions = 500
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l11" }
   depends_on = [aws_cloudwatch_log_group.lambda_l11]
 }
@@ -717,8 +794,10 @@ resource "aws_lambda_function" "l12" {
     security_group_ids = [aws_security_group.lambda_db.id]
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, FUNCTION_NAME = "L12" } }
-  reserved_concurrent_executions = 100
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l12" }
   depends_on = [aws_cloudwatch_log_group.lambda_l12]
 }
@@ -738,8 +817,10 @@ resource "aws_lambda_function" "l13" {
     security_group_ids = [aws_security_group.lambda_db.id]
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, FUNCTION_NAME = "L13" } }
-  reserved_concurrent_executions = 50
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l13" }
   depends_on = [aws_cloudwatch_log_group.lambda_l13]
 }
@@ -759,8 +840,10 @@ resource "aws_lambda_function" "l14" {
     security_group_ids = local.lambda_vpc_config.security_group_ids
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, REDIS_HOST = aws_elasticache_replication_group.main.primary_endpoint_address, FUNCTION_NAME = "L14" } }
-  reserved_concurrent_executions = 100
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l14" }
   depends_on = [aws_cloudwatch_log_group.lambda_l14]
 }
@@ -780,8 +863,10 @@ resource "aws_lambda_function" "l15" {
     security_group_ids = [aws_security_group.lambda_db.id]
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, FUNCTION_NAME = "L15" } }
-  reserved_concurrent_executions = 100
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l15" }
   depends_on = [aws_cloudwatch_log_group.lambda_l15]
 }
@@ -801,8 +886,10 @@ resource "aws_lambda_function" "l16" {
     security_group_ids = local.lambda_egress_sg_ids
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, DOCS_BUCKET = aws_s3_bucket.docs.bucket, NUBEFACT_SECRET_ARN = aws_secretsmanager_secret.nubefact.arn, FUNCTION_NAME = "L16" } }
-  reserved_concurrent_executions = 50
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l16" }
   depends_on = [aws_cloudwatch_log_group.lambda_l16]
 }
@@ -822,8 +909,10 @@ resource "aws_lambda_function" "l17" {
     security_group_ids = [aws_security_group.lambda_db.id, aws_security_group.lambda_s3.id]
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, DOCS_BUCKET = aws_s3_bucket.docs.bucket, FUNCTION_NAME = "L17" } }
-  reserved_concurrent_executions = 50
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l17" }
   depends_on = [aws_cloudwatch_log_group.lambda_l17]
 }
@@ -845,8 +934,10 @@ resource "aws_lambda_function" "l18" {
     security_group_ids = [aws_security_group.lambda_db.id, aws_security_group.lambda_s3.id]
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, DOCS_BUCKET = aws_s3_bucket.docs.bucket, FUNCTION_NAME = "L18" } }
-  reserved_concurrent_executions = 10
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l18" }
   depends_on = [aws_cloudwatch_log_group.lambda_l18]
 }
@@ -868,8 +959,10 @@ resource "aws_lambda_function" "l19" {
     security_group_ids = local.lambda_egress_sg_ids
   }
   dead_letter_config { target_arn = aws_sqs_queue.comprobantes_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, DOCS_BUCKET = aws_s3_bucket.docs.bucket, NUBEFACT_SECRET_ARN = aws_secretsmanager_secret.nubefact.arn, FUNCTION_NAME = "L19" } }
-  reserved_concurrent_executions = 20
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l19" }
   depends_on = [aws_cloudwatch_log_group.lambda_l19]
 }
@@ -899,6 +992,8 @@ resource "aws_lambda_function" "l20" {
   # SIN vpc_config — L20 está fuera de VPC (D04)
 
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment {
     variables = {
       ENVIRONMENT           = var.environment
@@ -907,7 +1002,7 @@ resource "aws_lambda_function" "l20" {
       FUNCTION_NAME         = "L20"
     }
   }
-  reserved_concurrent_executions = 50
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l20" }
   depends_on = [aws_cloudwatch_log_group.lambda_l20]
 }
@@ -939,8 +1034,10 @@ resource "aws_lambda_function" "l21" {
     security_group_ids = local.lambda_vpc_config.security_group_ids
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment { variables = { ENVIRONMENT = var.environment, DB_PROXY_HOST = aws_db_proxy.main.endpoint, REDIS_HOST = aws_elasticache_replication_group.main.primary_endpoint_address, FUNCTION_NAME = "L21" } }
-  reserved_concurrent_executions = 5
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l21" }
   depends_on = [aws_cloudwatch_log_group.lambda_l21]
 }
@@ -962,6 +1059,8 @@ resource "aws_lambda_function" "l22" {
     security_group_ids = [aws_security_group.lambda_db.id, aws_security_group.lambda_endpoints.id]
   }
   dead_letter_config { target_arn = aws_sqs_queue.notificaciones_dlq.arn }
+  tracing_config { mode = "Active" }
+  kms_key_arn = aws_kms_key.main.arn
   environment {
     variables = {
       ENVIRONMENT              = var.environment
@@ -971,7 +1070,7 @@ resource "aws_lambda_function" "l22" {
       FUNCTION_NAME            = "L22"
     }
   }
-  reserved_concurrent_executions = 5
+  reserved_concurrent_executions = var.lambda_reserved_concurrency
   tags       = { Name = "${local.name}-l22" }
   depends_on = [aws_cloudwatch_log_group.lambda_l22]
 }
@@ -1010,6 +1109,13 @@ data "aws_iam_policy_document" "scheduler_policy" {
       aws_lambda_function.l21.arn,
       aws_lambda_function.l22.arn
     ]
+  }
+
+  statement {
+    sid       = "SendToDLQ"
+    effect    = "Allow"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.notificaciones_dlq.arn]
   }
 }
 
