@@ -3,9 +3,7 @@
 node_modules/
 *.lock
 .env
-terraform/backend.hcl
-terraform/.terraform/
-terraform/lambda.zip
+iac/backend.hcl
 iac/.terraform/
 iac/lambda.zip
 *.tfstate

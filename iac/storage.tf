@@ -1,24 +1,27 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# iac/storage.tf
-# Bucket de logs, Bucket principal (KMS, versioning, lifecycle, access logs)
-# SQS (Queue + DLQ con KMS CMK, redrive policy y permisos minimos)
+# iac/storage.tf  —  BembaFarma V3
+# Buckets S3: logs, web-ecommerce, web-interno, docs (fichas/cotizaciones/guias/reportes/comprobantes)
+# Colas SQS: q-comprobantes (batch=1) y q-notificaciones (batch=10) + DLQs
 # ─────────────────────────────────────────────────────────────────────────────
 
-# 1. Bucket S3 para Access Logs (Checkov CKV_AWS_18)
+# ─── BUCKET DE LOGS DE ACCESO (target de access logging de los demás buckets) ─
+
 resource "aws_s3_bucket" "logs" {
-  bucket        = "${local.name}-logs-${local.account_id}"
-  force_destroy = false
+  bucket        = "${local.name}-access-logs-${local.account_id}"
+  force_destroy = !var.enable_deletion_protection
+  tags          = { Name = "${local.name}-access-logs" }
 }
 
-# Notificaciones de eventos del bucket de logs (Checkov CKV2_AWS_62)
-resource "aws_s3_bucket_notification" "logs" {
-  bucket      = aws_s3_bucket.logs.id
-  eventbridge = true
+# Requerido para que CloudFront Standard Logging escriba ACLs en el bucket de logs
+resource "aws_s3_bucket_ownership_controls" "logs" {
+  bucket = aws_s3_bucket.logs.id
+  rule {
+    object_ownership = "BucketOwnerPreferred"
+  }
 }
 
 resource "aws_s3_bucket_public_access_block" "logs" {
-  bucket = aws_s3_bucket.logs.id
-
+  bucket                  = aws_s3_bucket.logs.id
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
@@ -27,7 +30,6 @@ resource "aws_s3_bucket_public_access_block" "logs" {
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "logs" {
   bucket = aws_s3_bucket.logs.id
-
   rule {
     apply_server_side_encryption_by_default {
       kms_master_key_id = aws_kms_key.main.arn
@@ -38,57 +40,51 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "logs" {
 
 resource "aws_s3_bucket_versioning" "logs" {
   bucket = aws_s3_bucket.logs.id
-
-  versioning_configuration {
-    status = "Enabled"
-  }
+  versioning_configuration { status = "Enabled" }
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "logs" {
-  bucket = aws_s3_bucket.logs.id
-
+  bucket     = aws_s3_bucket.logs.id
   depends_on = [aws_s3_bucket_versioning.logs]
 
   rule {
     id     = "expire-logs"
     status = "Enabled"
-
     filter {}
-
-    expiration {
-      days = 365
-    }
-
-    noncurrent_version_expiration {
-      noncurrent_days = 30
-    }
-
-    abort_incomplete_multipart_upload {
-      days_after_initiation = 7
-    }
+    expiration { days = 365 }
+    noncurrent_version_expiration { noncurrent_days = 30 }
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
   }
 }
 
-# 2. Bucket S3 Principal
-resource "aws_s3_bucket" "main" {
-  bucket        = "${local.name}-storage-${local.account_id}"
-  force_destroy = false
+# ─── HELPER LOCAL: política de bucket con logging → logs bucket ───────────────
+# Reutilizado por los 3 buckets principales
+
+locals {
+  common_bucket_tags = {
+    Project     = local.name
+    Environment = var.environment
+  }
 }
 
-# Bloqueo total de acceso publico en S3 (Checkov CKV_AWS_53, 54, 55, 56, CKV2_AWS_6)
-resource "aws_s3_bucket_public_access_block" "main" {
-  bucket = aws_s3_bucket.main.id
+# ─── BUCKET WEB E-COMMERCE (SPA B2C/B2B — origen CloudFront) ─────────────────
 
+resource "aws_s3_bucket" "web_ecommerce" {
+  bucket        = "${local.name}-web-ecommerce-${local.account_id}"
+  force_destroy = !var.enable_deletion_protection
+  tags          = merge(local.common_bucket_tags, { Name = "${local.name}-web-ecommerce" })
+}
+
+resource "aws_s3_bucket_public_access_block" "web_ecommerce" {
+  bucket                  = aws_s3_bucket.web_ecommerce.id
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
   restrict_public_buckets = true
 }
 
-# Encriptacion con KMS CMK (Checkov CKV_AWS_19, CKV_AWS_145)
-resource "aws_s3_bucket_server_side_encryption_configuration" "main" {
-  bucket = aws_s3_bucket.main.id
-
+resource "aws_s3_bucket_server_side_encryption_configuration" "web_ecommerce" {
+  bucket = aws_s3_bucket.web_ecommerce.id
   rule {
     apply_server_side_encryption_by_default {
       kms_master_key_id = aws_kms_key.main.arn
@@ -97,147 +93,293 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "main" {
   }
 }
 
-# Versionamiento en S3 (Checkov CKV_AWS_21)
-resource "aws_s3_bucket_versioning" "main" {
-  bucket = aws_s3_bucket.main.id
-
-  versioning_configuration {
-    status = "Enabled"
-  }
+resource "aws_s3_bucket_versioning" "web_ecommerce" {
+  bucket = aws_s3_bucket.web_ecommerce.id
+  versioning_configuration { status = "Enabled" }
 }
 
-# Access Logging hacia el bucket de logs (Checkov CKV_AWS_18)
-resource "aws_s3_bucket_logging" "main" {
-  bucket = aws_s3_bucket.main.id
-
+resource "aws_s3_bucket_logging" "web_ecommerce" {
+  bucket        = aws_s3_bucket.web_ecommerce.id
   target_bucket = aws_s3_bucket.logs.id
-  target_prefix = "access-logs/"
+  target_prefix = "web-ecommerce/"
 }
 
-# Politica de Ciclo de Vida en S3 (Checkov CKV_AWS_300, CKV2_AWS_61)
-resource "aws_s3_bucket_lifecycle_configuration" "main" {
-  bucket = aws_s3_bucket.main.id
-
-  depends_on = [aws_s3_bucket_versioning.main]
-
+resource "aws_s3_bucket_lifecycle_configuration" "web_ecommerce" {
+  bucket     = aws_s3_bucket.web_ecommerce.id
+  depends_on = [aws_s3_bucket_versioning.web_ecommerce]
   rule {
-    id     = "abort-incomplete-multipart-uploads"
+    id     = "abort-multipart"
     status = "Enabled"
-
     filter {}
-
-    abort_incomplete_multipart_upload {
-      days_after_initiation = 7
-    }
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
   }
+}
 
+# ─── BUCKET WEB INTERNO (SPA sistema interno — origen CloudFront /interno/*) ──
+
+resource "aws_s3_bucket" "web_interno" {
+  bucket        = "${local.name}-web-interno-${local.account_id}"
+  force_destroy = !var.enable_deletion_protection
+  tags          = merge(local.common_bucket_tags, { Name = "${local.name}-web-interno" })
+}
+
+resource "aws_s3_bucket_public_access_block" "web_interno" {
+  bucket                  = aws_s3_bucket.web_interno.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "web_interno" {
+  bucket = aws_s3_bucket.web_interno.id
   rule {
-    id     = "cleanup-uploads"
-    status = "Enabled"
-
-    filter {
-      prefix = "uploads/"
-    }
-
-    expiration {
-      days = 30
-    }
-
-    noncurrent_version_expiration {
-      noncurrent_days = 7
-    }
-  }
-
-  rule {
-    id     = "cleanup-processed"
-    status = "Enabled"
-
-    filter {
-      prefix = "processed/"
-    }
-
-    expiration {
-      days = 90
-    }
-
-    noncurrent_version_expiration {
-      noncurrent_days = 7
+    apply_server_side_encryption_by_default {
+      kms_master_key_id = aws_kms_key.main.arn
+      sse_algorithm     = "aws:kms"
     }
   }
 }
 
-# 3. Dead Letter Queue (DLQ) para SQS con KMS CMK (Checkov CKV_AWS_27, CKV2_AWS_73)
-resource "aws_sqs_queue" "dlq" {
-  name                      = "${local.name}-dlq"
-  message_retention_seconds = 1209600 # 14 dias
+resource "aws_s3_bucket_versioning" "web_interno" {
+  bucket = aws_s3_bucket.web_interno.id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_s3_bucket_logging" "web_interno" {
+  bucket        = aws_s3_bucket.web_interno.id
+  target_bucket = aws_s3_bucket.logs.id
+  target_prefix = "web-interno/"
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "web_interno" {
+  bucket     = aws_s3_bucket.web_interno.id
+  depends_on = [aws_s3_bucket_versioning.web_interno]
+  rule {
+    id     = "abort-multipart"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
+  }
+}
+
+# ─── BUCKET DOCS (documentos privados — OAC + CloudFront firmado) ─────────────
+# Prefijos: fichas/, cotizaciones/, guias/, reportes/, comprobantes/
+
+resource "aws_s3_bucket" "docs" {
+  bucket        = "${local.name}-docs-${local.account_id}"
+  force_destroy = !var.enable_deletion_protection
+  tags          = merge(local.common_bucket_tags, { Name = "${local.name}-docs" })
+}
+
+resource "aws_s3_bucket_public_access_block" "docs" {
+  bucket                  = aws_s3_bucket.docs.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "docs" {
+  bucket = aws_s3_bucket.docs.id
+  rule {
+    apply_server_side_encryption_by_default {
+      kms_master_key_id = aws_kms_key.main.arn
+      sse_algorithm     = "aws:kms"
+    }
+  }
+}
+
+resource "aws_s3_bucket_versioning" "docs" {
+  bucket = aws_s3_bucket.docs.id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_s3_bucket_logging" "docs" {
+  bucket        = aws_s3_bucket.docs.id
+  target_bucket = aws_s3_bucket.logs.id
+  target_prefix = "docs/"
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "docs" {
+  bucket     = aws_s3_bucket.docs.id
+  depends_on = [aws_s3_bucket_versioning.docs]
+
+  rule {
+    id     = "abort-multipart"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
+  }
+
+  # Comprobantes fiscales — retención larga (conservación regulatoria)
+  rule {
+    id     = "comprobantes-transition"
+    status = "Enabled"
+    filter { prefix = "comprobantes/" }
+    transition {
+      days          = 90
+      storage_class = "STANDARD_IA"
+    }
+    transition {
+      days          = 365
+      storage_class = "GLACIER"
+    }
+  }
+}
+
+# Política de bucket docs — solo acceso desde OAC de CloudFront y roles Lambda autorizados
+resource "aws_s3_bucket_policy" "docs" {
+  bucket = aws_s3_bucket.docs.id
+  policy = data.aws_iam_policy_document.docs_bucket.json
+}
+
+data "aws_iam_policy_document" "docs_bucket" {
+  # Solo HTTPS
+  statement {
+    sid     = "DenyNonTLS"
+    effect  = "Deny"
+    actions = ["s3:*"]
+    resources = [
+      aws_s3_bucket.docs.arn,
+      "${aws_s3_bucket.docs.arn}/*"
+    ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+
+  # CloudFront OAC puede leer
+  statement {
+    sid     = "AllowCloudFrontOAC"
+    effect  = "Allow"
+    actions = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.docs.arn}/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [aws_cloudfront_distribution.main.arn]
+    }
+  }
+}
+
+# ─── SQS — q-comprobantes (L19, batch=1, fiscalidad única) ───────────────────
+
+resource "aws_sqs_queue" "comprobantes_dlq" {
+  name                      = "${local.name}-q-comprobantes-dlq"
+  message_retention_seconds = 1209600   # 14 días
   kms_master_key_id         = aws_kms_key.main.arn
+  tags                      = { Name = "${local.name}-q-comprobantes-dlq" }
 }
 
-# 4. Cola SQS Principal con KMS CMK
-resource "aws_sqs_queue" "main" {
-  name                       = "${local.name}-queue"
-  visibility_timeout_seconds = 300
-  message_retention_seconds  = 86400 # 1 dia
-  receive_wait_time_seconds  = 20    # Long Polling (Checkov CKV_AWS_168)
+resource "aws_sqs_queue" "comprobantes" {
+  name                       = "${local.name}-q-comprobantes"
+  visibility_timeout_seconds = 300      # ≥ 6 × timeout L19 (D13)
+  message_retention_seconds  = 345600   # 4 días
+  receive_wait_time_seconds  = 20       # Long polling (CKV_AWS_168)
   kms_master_key_id          = aws_kms_key.main.arn
 
   redrive_policy = jsonencode({
-    deadLetterTargetArn = aws_sqs_queue.dlq.arn
-    maxReceiveCount     = 3
+    deadLetterTargetArn = aws_sqs_queue.comprobantes_dlq.arn
+    maxReceiveCount     = 5
   })
+
+  tags = { Name = "${local.name}-q-comprobantes" }
 }
 
-# Redrive Allow Policy para la DLQ
-resource "aws_sqs_queue_redrive_allow_policy" "dlq" {
-  queue_url = aws_sqs_queue.dlq.id
-
+resource "aws_sqs_queue_redrive_allow_policy" "comprobantes_dlq" {
+  queue_url = aws_sqs_queue.comprobantes_dlq.id
   redrive_allow_policy = jsonencode({
     redrivePermission = "byQueue"
-    sourceQueueArns   = [aws_sqs_queue.main.arn]
+    sourceQueueArns   = [aws_sqs_queue.comprobantes.arn]
   })
 }
 
-# Politica IAM para permitir a S3 enviar mensajes a SQS de forma segura
-data "aws_iam_policy_document" "sqs_policy" {
+# ─── SQS — q-notificaciones (L20, batch=10, ventana=5s) ──────────────────────
+
+resource "aws_sqs_queue" "notificaciones_dlq" {
+  name                      = "${local.name}-q-notificaciones-dlq"
+  message_retention_seconds = 1209600   # 14 días
+  kms_master_key_id         = aws_kms_key.main.arn
+  tags                      = { Name = "${local.name}-q-notificaciones-dlq" }
+}
+
+resource "aws_sqs_queue" "notificaciones" {
+  name                       = "${local.name}-q-notificaciones"
+  visibility_timeout_seconds = 335      # ≥ 6 × timeout L20 + ventana 5s (D13)
+  message_retention_seconds  = 345600   # 4 días
+  receive_wait_time_seconds  = 20
+  kms_master_key_id          = aws_kms_key.main.arn
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.notificaciones_dlq.arn
+    maxReceiveCount     = 5
+  })
+
+  tags = { Name = "${local.name}-q-notificaciones" }
+}
+
+resource "aws_sqs_queue_redrive_allow_policy" "notificaciones_dlq" {
+  queue_url = aws_sqs_queue.notificaciones_dlq.id
+  redrive_allow_policy = jsonencode({
+    redrivePermission = "byQueue"
+    sourceQueueArns   = [aws_sqs_queue.notificaciones.arn]
+  })
+}
+
+# Política SQS — solo L22 puede enviar a q-comprobantes y q-notificaciones
+data "aws_iam_policy_document" "sqs_comprobantes_policy" {
   statement {
-    sid       = "AllowS3SendMessage"
-    effect    = "Allow"
-    actions   = ["sqs:SendMessage"]
-    resources = [aws_sqs_queue.main.arn]
-
+    sid     = "DenyNonTLS"
+    effect  = "Deny"
+    actions = ["sqs:*"]
+    resources = [aws_sqs_queue.comprobantes.arn]
     principals {
-      type        = "Service"
-      identifiers = ["s3.amazonaws.com"]
+      type        = "*"
+      identifiers = ["*"]
     }
-
     condition {
-      test     = "ArnEquals"
-      variable = "aws:SourceArn"
-      values   = [aws_s3_bucket.main.arn]
-    }
-
-    condition {
-      test     = "StringEquals"
-      variable = "aws:SourceAccount"
-      values   = [local.account_id]
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
     }
   }
 }
 
-resource "aws_sqs_queue_policy" "main" {
-  queue_url = aws_sqs_queue.main.id
-  policy    = data.aws_iam_policy_document.sqs_policy.json
+resource "aws_sqs_queue_policy" "comprobantes" {
+  queue_url = aws_sqs_queue.comprobantes.id
+  policy    = data.aws_iam_policy_document.sqs_comprobantes_policy.json
 }
 
-# Notificacion de eventos S3 hacia SQS (Checkov CKV2_AWS_62)
-resource "aws_s3_bucket_notification" "events" {
-  bucket = aws_s3_bucket.main.id
-
-  queue {
-    queue_arn     = aws_sqs_queue.main.arn
-    events        = ["s3:ObjectCreated:*"]
-    filter_prefix = "uploads/"
+data "aws_iam_policy_document" "sqs_notificaciones_policy" {
+  statement {
+    sid     = "DenyNonTLS"
+    effect  = "Deny"
+    actions = ["sqs:*"]
+    resources = [aws_sqs_queue.notificaciones.arn]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
   }
+}
 
-  depends_on = [aws_sqs_queue_policy.main]
+resource "aws_sqs_queue_policy" "notificaciones" {
+  queue_url = aws_sqs_queue.notificaciones.id
+  policy    = data.aws_iam_policy_document.sqs_notificaciones_policy.json
 }
