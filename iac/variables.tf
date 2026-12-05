@@ -1,7 +1,3 @@
-# ─────────────────────────────────────────────────────────────────────────────
-# iac/variables.tf  —  BembaFarma V3
-# ─────────────────────────────────────────────────────────────────────────────
-
 variable "aws_region" {
   description = "Region de AWS para desplegar la infraestructura"
   type        = string
@@ -103,4 +99,68 @@ variable "domain_name" {
   description = "Dominio principal (ej: bembafarma.com.pe). Dejar vacio si no hay Route 53"
   type        = string
   default     = ""
+}
+
+variable "ecs_cpu" {
+  description = "CPU units para la tarea Fargate de APP-01 (2048 = 2 vCPU, según lamina 04)"
+  type        = number
+  default     = 2048
+
+  validation {
+    condition     = contains([256, 512, 1024, 2048, 4096, 8192, 16384], var.ecs_cpu)
+    error_message = "ecs_cpu debe ser un valor valido de Fargate."
+  }
+}
+
+variable "ecs_memory" {
+  description = "Memoria MiB para la tarea Fargate de APP-01 (4096 = 4 GiB, según lamina 04)"
+  type        = number
+  default     = 4096
+}
+
+variable "ecs_desired_count" {
+  description = "Numero de tareas APP-01. En dev 2; en produccion la base del diagrama es 18."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.ecs_desired_count >= 1
+    error_message = "ecs_desired_count debe ser al menos 1."
+  }
+}
+
+variable "app_image_uri" {
+  description = "Imagen de APP-01. Por defecto una imagen de smoke test; en staging/prod usar el digest de ECR."
+  type        = string
+  default     = "public.ecr.aws/docker/library/busybox:latest"
+}
+
+variable "app_container_command" {
+  description = "Comando de la imagen de smoke test. Dejar [] para usar el CMD del Dockerfile de APP-01."
+  type        = list(string)
+  default     = ["sh", "-c", "mkdir -p /www && echo ok > /www/health && httpd -f -p 8080 -h /www"]
+}
+
+variable "app_port" {
+  description = "Puerto interno de APP-01 (ALB interno :80 -> tarea :8080)"
+  type        = number
+  default     = 8080
+}
+
+variable "app_health_check_path" {
+  description = "Path de health check del Target Group"
+  type        = string
+  default     = "/health"
+}
+
+variable "app_db_user" {
+  description = "Usuario PostgreSQL de APP-01 para rds-db:connect via RDS Proxy (auth IAM)"
+  type        = string
+  default     = "bemba_app"
+}
+
+variable "enable_dr_replicas" {
+  description = "Habilita replicas DR en us-west-2 (RDS, backup, Cognito). Desactivado en demo/staging."
+  type        = bool
+  default     = false
 }
