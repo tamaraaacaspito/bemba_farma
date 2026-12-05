@@ -417,10 +417,147 @@ resource "aws_security_group_rule" "lambda_egress_https" {
   cidr_blocks       = ["0.0.0.0/0"]
 }
 
+# Security groups para VPC Link, ALB interno y APP-01 (PR 1)
+
+resource "aws_security_group" "vpc_link" {
+  name        = "${local.name}-sg-vpc-link"
+  description = "VPC Link hacia el ALB interno"
+  vpc_id      = aws_vpc.main.id
+  tags        = { Name = "${local.name}-sg-vpc-link" }
+}
+
+resource "aws_security_group" "alb" {
+  name        = "${local.name}-sg-alb"
+  description = "ALB interno para APP-01"
+  vpc_id      = aws_vpc.main.id
+  tags        = { Name = "${local.name}-sg-alb" }
+}
+
+resource "aws_security_group" "ecs" {
+  name        = "${local.name}-sg-ecs"
+  description = "Tareas ECS APP-01"
+  vpc_id      = aws_vpc.main.id
+  tags        = { Name = "${local.name}-sg-ecs" }
+}
+
+resource "aws_security_group_rule" "vpc_link_to_alb" {
+  type                     = "egress"
+  security_group_id        = aws_security_group.vpc_link.id
+  description              = "Salida HTTP privada al ALB"
+  from_port                = 80
+  to_port                  = 80
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.alb.id
+}
+
+resource "aws_security_group_rule" "alb_ingress_vpc_link" {
+  type                     = "ingress"
+  security_group_id        = aws_security_group.alb.id
+  description              = "Entrada HTTP desde VPC Link"
+  from_port                = 80
+  to_port                  = 80
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.vpc_link.id
+}
+
+resource "aws_security_group_rule" "alb_to_ecs" {
+  type                     = "egress"
+  security_group_id        = aws_security_group.alb.id
+  description              = "Salida hacia APP-01"
+  from_port                = 8080
+  to_port                  = 8080
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.ecs.id
+}
+
+resource "aws_security_group_rule" "ecs_ingress_alb" {
+  type                     = "ingress"
+  security_group_id        = aws_security_group.ecs.id
+  description              = "Entrada solo desde ALB"
+  from_port                = 8080
+  to_port                  = 8080
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.alb.id
+}
+
+resource "aws_security_group_rule" "ecs_to_proxy" {
+  type                     = "egress"
+  security_group_id        = aws_security_group.ecs.id
+  description              = "Salida hacia RDS Proxy"
+  from_port                = 5432
+  to_port                  = 5432
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.rds_proxy.id
+}
+
+resource "aws_security_group_rule" "proxy_ingress_ecs" {
+  type                     = "ingress"
+  security_group_id        = aws_security_group.rds_proxy.id
+  description              = "Entrada desde APP-01"
+  from_port                = 5432
+  to_port                  = 5432
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.ecs.id
+}
+
+resource "aws_security_group_rule" "ecs_to_redis" {
+  type                     = "egress"
+  security_group_id        = aws_security_group.ecs.id
+  description              = "Salida hacia Redis"
+  from_port                = 6379
+  to_port                  = 6379
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.redis.id
+}
+
+resource "aws_security_group_rule" "redis_ingress_ecs" {
+  type                     = "ingress"
+  security_group_id        = aws_security_group.redis.id
+  description              = "Entrada desde APP-01"
+  from_port                = 6379
+  to_port                  = 6379
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.ecs.id
+}
+
+# APP-01 hacia los endpoints de interfaz mediante sus IP privadas.
+resource "aws_security_group_rule" "ecs_to_vpce" {
+  type                     = "egress"
+  security_group_id        = aws_security_group.ecs.id
+  description              = "Salida HTTPS hacia endpoints privados"
+  from_port                = 443
+  to_port                  = 443
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.vpce.id
+}
+
+resource "aws_security_group_rule" "vpce_ingress_ecs" {
+  type                     = "ingress"
+  security_group_id        = aws_security_group.vpce.id
+  description              = "Entrada HTTPS desde APP-01"
+  from_port                = 443
+  to_port                  = 443
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.ecs.id
+}
+
+# Las rutas privadas dirigen S3 al Gateway Endpoint y el trafico externo al NAT
+# de su AZ. Los endpoints de interfaz resuelven a IP privadas dentro de la VPC.
+resource "aws_security_group_rule" "ecs_egress_https" {
+  type              = "egress"
+  security_group_id = aws_security_group.ecs.id
+  description       = "Salida HTTPS externa via NAT"
+  from_port         = 443
+  to_port           = 443
+  protocol          = "tcp"
+  cidr_blocks       = ["0.0.0.0/0"]
+}
+
 # ─── VPC ENDPOINTS ───────────────────────────────────────────────────────────
 
 # S3 Gateway Endpoint — tablas de rutas cómputo y datos
 resource "aws_vpc_endpoint" "s3" {
+  policy            = data.aws_iam_policy_document.vpce_s3.json
   vpc_id            = aws_vpc.main.id
   service_name      = "com.amazonaws.${var.aws_region}.s3"
   vpc_endpoint_type = "Gateway"
@@ -434,6 +571,7 @@ resource "aws_vpc_endpoint" "s3" {
 
 # SQS Interface Endpoint (Checkov CKV2_AWS_5)
 resource "aws_vpc_endpoint" "sqs" {
+  policy              = data.aws_iam_policy_document.vpce_sqs.json
   vpc_id              = aws_vpc.main.id
   service_name        = "com.amazonaws.${var.aws_region}.sqs"
   vpc_endpoint_type   = "Interface"
@@ -445,6 +583,7 @@ resource "aws_vpc_endpoint" "sqs" {
 
 # Secrets Manager Interface Endpoint (L09, L16, L19 acceden a secretos)
 resource "aws_vpc_endpoint" "secretsmanager" {
+  policy              = data.aws_iam_policy_document.vpce_secretsmanager.json
   vpc_id              = aws_vpc.main.id
   service_name        = "com.amazonaws.${var.aws_region}.secretsmanager"
   vpc_endpoint_type   = "Interface"
@@ -452,4 +591,112 @@ resource "aws_vpc_endpoint" "secretsmanager" {
   subnet_ids          = [aws_subnet.private_a.id, aws_subnet.private_b.id]
   security_group_ids  = [aws_security_group.vpce.id]
   tags                = { Name = "${local.name}-vpce-secretsmanager" }
+}
+
+data "aws_iam_policy_document" "vpce_s3" {
+  statement {
+    sid     = "AppDocuments"
+    effect  = "Allow"
+    actions = ["s3:GetObject", "s3:PutObject"]
+    resources = [
+      "${aws_s3_bucket.docs.arn}/comprobantes/*",
+      "${aws_s3_bucket.docs.arn}/guias/*",
+      "${aws_s3_bucket.docs.arn}/reportes/*",
+      "${aws_s3_bucket.docs.arn}/docs/clientes/*",
+      "${aws_s3_bucket.docs.arn}/docs/gestion/*",
+      "${aws_s3_bucket.docs.arn}/evidencias/*"
+    ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:PrincipalAccount"
+      values   = [local.account_id]
+    }
+  }
+
+  # ECR usa URL S3 prefirmadas para descargar capas del repositorio regional.
+  statement {
+    sid       = "EcrImageLayers"
+    effect    = "Allow"
+    actions   = ["s3:GetObject"]
+    resources = ["arn:aws:s3:::prod-${var.aws_region}-starport-layer-bucket/*"]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "vpce_sqs" {
+  statement {
+    sid     = "PublishQueues"
+    effect  = "Allow"
+    actions = ["sqs:SendMessage"]
+    resources = [
+      aws_sqs_queue.comprobantes.arn,
+      aws_sqs_queue.notificaciones.arn,
+      aws_sqs_queue.comprobantes_dlq.arn,
+      aws_sqs_queue.notificaciones_dlq.arn
+    ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:PrincipalAccount"
+      values   = [local.account_id]
+    }
+  }
+
+  statement {
+    sid    = "ConsumeQueues"
+    effect = "Allow"
+    actions = [
+      "sqs:ReceiveMessage",
+      "sqs:DeleteMessage",
+      "sqs:GetQueueAttributes",
+      "sqs:ChangeMessageVisibility"
+    ]
+    resources = [
+      aws_sqs_queue.comprobantes.arn,
+      aws_sqs_queue.notificaciones.arn
+    ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:PrincipalAccount"
+      values   = [local.account_id]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "vpce_secretsmanager" {
+  statement {
+    sid     = "AppSecrets"
+    effect  = "Allow"
+    actions = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+    resources = [
+      aws_secretsmanager_secret.nubefact.arn,
+      aws_secretsmanager_secret.payment_gateway.arn,
+      aws_secretsmanager_secret.webhook_signing.arn,
+      # Convenio para la futura clave privada de firma CloudFront de APP-01.
+      "arn:aws:secretsmanager:${var.aws_region}:${local.account_id}:secret:${local.name}/cloudfront/signing-*"
+    ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:PrincipalAccount"
+      values   = [local.account_id]
+    }
+  }
 }
