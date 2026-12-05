@@ -1,11 +1,7 @@
-# ─────────────────────────────────────────────────────────────────────────────
-# iac/api.tf  —  BembaFarma V3
-# API Gateway REST API regional (D03) · 2 Cognito Authorizers (clientes y
-# trabajadores) · 18 rutas (/publico, /clientes, /gestion, /webhooks)
-# WAF REGIONAL · Access Logging · X-Ray · Request Validator · Throttling
-# ─────────────────────────────────────────────────────────────────────────────
+# API Gateway REST API regional (D03) - 2 Cognito Authorizers (clientes y trabajadores)
+# WAF REGIONAL 
 
-# ─── LOG GROUP API GATEWAY ───────────────────────────────────────────────────
+# LOG GROUP API GATEWAY
 
 resource "aws_cloudwatch_log_group" "api_logs" {
   name              = "/aws/apigateway/${local.name}-rest-api"
@@ -13,7 +9,7 @@ resource "aws_cloudwatch_log_group" "api_logs" {
   kms_key_id        = aws_kms_key.main.arn
 }
 
-# ─── ROL DE CUENTA PARA LOGS DE API GATEWAY ──────────────────────────────────
+# ROL DE CUENTA PARA LOGS DE API GATEWAY
 
 data "aws_iam_policy_document" "apigw_logs_assume" {
   statement {
@@ -41,7 +37,7 @@ resource "aws_api_gateway_account" "main" {
   depends_on          = [aws_iam_role_policy_attachment.apigw_cloudwatch]
 }
 
-# ─── REST API REGIONAL (D03) ─────────────────────────────────────────────────
+# REST API REGIONAL (D03)
 
 resource "aws_api_gateway_rest_api" "main" {
   name                         = "${local.name}-rest-api"
@@ -62,7 +58,7 @@ resource "aws_api_gateway_request_validator" "main" {
   validate_request_parameters = true
 }
 
-# ─── AUTHORIZERS COGNITO (clientes + trabajadores) ───────────────────────────
+# AUTHORIZERS COGNITO (clientes + trabajadores)
 
 resource "aws_api_gateway_authorizer" "clientes" {
   name            = "cognito-clientes"
@@ -80,7 +76,7 @@ resource "aws_api_gateway_authorizer" "trabajadores" {
   provider_arns   = [aws_cognito_user_pool.trabajadores.arn]
 }
 
-# ─── ÁRBOL DE RECURSOS REST ──────────────────────────────────────────────────
+# ÁRBOL DE RECURSOS REST
 
 # Nivel 1: /publico, /clientes, /webhooks, /gestion
 resource "aws_api_gateway_resource" "lvl1" {
@@ -93,20 +89,20 @@ resource "aws_api_gateway_resource" "lvl1" {
 # Nivel 2
 locals {
   lvl2_resources = {
-    "publico/catalogo"        = { parent = "publico", part = "catalogo" }
-    "clientes/carrito"        = { parent = "clientes", part = "carrito" }
-    "clientes/reservas"       = { parent = "clientes", part = "reservas" }
-    "clientes/pedidos"        = { parent = "clientes", part = "pedidos" }
-    "clientes/cotizaciones"   = { parent = "clientes", part = "cotizaciones" }
-    "clientes/pagos"          = { parent = "clientes", part = "pagos" }
-    "clientes/delivery"       = { parent = "clientes", part = "delivery" }
-    "webhooks/pagos"          = { parent = "webhooks", part = "pagos" }
-    "gestion/ventas"          = { parent = "gestion", part = "ventas" }
-    "gestion/kardex"          = { parent = "gestion", part = "kardex" }
-    "gestion/compras"         = { parent = "gestion", part = "compras" }
-    "gestion/delivery"        = { parent = "gestion", part = "delivery" }
-    "gestion/guias-remision"  = { parent = "gestion", part = "guias-remision" }
-    "gestion/reportes"        = { parent = "gestion", part = "reportes" }
+    "publico/catalogo"       = { parent = "publico", part = "catalogo" }
+    "clientes/carrito"       = { parent = "clientes", part = "carrito" }
+    "clientes/reservas"      = { parent = "clientes", part = "reservas" }
+    "clientes/pedidos"       = { parent = "clientes", part = "pedidos" }
+    "clientes/cotizaciones"  = { parent = "clientes", part = "cotizaciones" }
+    "clientes/pagos"         = { parent = "clientes", part = "pagos" }
+    "clientes/delivery"      = { parent = "clientes", part = "delivery" }
+    "webhooks/pagos"         = { parent = "webhooks", part = "pagos" }
+    "gestion/ventas"         = { parent = "gestion", part = "ventas" }
+    "gestion/kardex"         = { parent = "gestion", part = "kardex" }
+    "gestion/compras"        = { parent = "gestion", part = "compras" }
+    "gestion/delivery"       = { parent = "gestion", part = "delivery" }
+    "gestion/guias-remision" = { parent = "gestion", part = "guias-remision" }
+    "gestion/reportes"       = { parent = "gestion", part = "reportes" }
   }
 }
 
@@ -120,11 +116,11 @@ resource "aws_api_gateway_resource" "lvl2" {
 # Nivel 3
 locals {
   lvl3_resources = {
-    "publico/catalogo/{id}"      = { parent = "publico/catalogo", part = "{id}" }
-    "clientes/carrito/{itemId}"  = { parent = "clientes/carrito", part = "{itemId}" }
-    "clientes/delivery/{id}"     = { parent = "clientes/delivery", part = "{id}" }
-    "gestion/compras/{id}"       = { parent = "gestion/compras", part = "{id}" }
-    "gestion/delivery/{id}"      = { parent = "gestion/delivery", part = "{id}" }
+    "publico/catalogo/{id}"     = { parent = "publico/catalogo", part = "{id}" }
+    "clientes/carrito/{itemId}" = { parent = "clientes/carrito", part = "{itemId}" }
+    "clientes/delivery/{id}"    = { parent = "clientes/delivery", part = "{id}" }
+    "gestion/compras/{id}"      = { parent = "gestion/compras", part = "{id}" }
+    "gestion/delivery/{id}"     = { parent = "gestion/delivery", part = "{id}" }
   }
 }
 
@@ -150,7 +146,7 @@ resource "aws_api_gateway_resource" "lvl4" {
   path_part   = each.value.part
 }
 
-# Mapa unificado de IDs de recursos y definición de las 18 rutas V3
+# Mapa unificado de IDs de recursos y rutas con integración Lambda
 locals {
   all_api_resources = merge(
     { for k, v in aws_api_gateway_resource.lvl2 : k => v.id },
@@ -158,157 +154,25 @@ locals {
     { for k, v in aws_api_gateway_resource.lvl4 : k => v.id }
   )
 
+  # las rutas de negocio (/publico, /clientes, /gestion) se atienden en
+  # APP-01 (ECS Fargate) mediante VPC Link V2 + ALB interno (se integran en el
+  # PR de API). Aquí solo queda el webhook, que va directo a la Lambda L01.
   api_routes = {
-    l01_get_catalogo = {
-      resource_path = "publico/catalogo"
-      http_method   = "GET"
-      auth_type     = "NONE"
-      authorizer_id = null
-      invoke_arn    = aws_lambda_function.l01.invoke_arn
-    }
-    l02_get_ficha = {
-      resource_path = "publico/catalogo/{id}/ficha"
-      http_method   = "GET"
-      auth_type     = "NONE"
-      authorizer_id = null
-      invoke_arn    = aws_lambda_function.l02.invoke_arn
-    }
-    l03_get_carrito = {
-      resource_path = "clientes/carrito"
-      http_method   = "GET"
-      auth_type     = "COGNITO_USER_POOLS"
-      authorizer_id = aws_api_gateway_authorizer.clientes.id
-      invoke_arn    = aws_lambda_function.l03.invoke_arn
-    }
-    l04_post_carrito = {
-      resource_path = "clientes/carrito"
-      http_method   = "POST"
-      auth_type     = "COGNITO_USER_POOLS"
-      authorizer_id = aws_api_gateway_authorizer.clientes.id
-      invoke_arn    = aws_lambda_function.l04.invoke_arn
-    }
-    l05_delete_carrito_item = {
-      resource_path = "clientes/carrito/{itemId}"
-      http_method   = "DELETE"
-      auth_type     = "COGNITO_USER_POOLS"
-      authorizer_id = aws_api_gateway_authorizer.clientes.id
-      invoke_arn    = aws_lambda_function.l05.invoke_arn
-    }
-    l06_post_reservas = {
-      resource_path = "clientes/reservas"
-      http_method   = "POST"
-      auth_type     = "COGNITO_USER_POOLS"
-      authorizer_id = aws_api_gateway_authorizer.clientes.id
-      invoke_arn    = aws_lambda_function.l06.invoke_arn
-    }
-    l07_post_pedidos = {
-      resource_path = "clientes/pedidos"
-      http_method   = "POST"
-      auth_type     = "COGNITO_USER_POOLS"
-      authorizer_id = aws_api_gateway_authorizer.clientes.id
-      invoke_arn    = aws_lambda_function.l07.invoke_arn
-    }
-    l08_post_cotizaciones = {
-      resource_path = "clientes/cotizaciones"
-      http_method   = "POST"
-      auth_type     = "COGNITO_USER_POOLS"
-      authorizer_id = aws_api_gateway_authorizer.clientes.id
-      invoke_arn    = aws_lambda_function.l08.invoke_arn
-    }
-    l09_post_pagos = {
-      resource_path = "clientes/pagos"
-      http_method   = "POST"
-      auth_type     = "COGNITO_USER_POOLS"
-      authorizer_id = aws_api_gateway_authorizer.clientes.id
-      invoke_arn    = aws_lambda_function.l09.invoke_arn
-    }
-    l10_post_webhook_pagos = {
+    l01_post_webhook_pagos = {
       resource_path = "webhooks/pagos"
       http_method   = "POST"
-      auth_type     = "NONE" # Firma HMAC validada dentro de L10
+      auth_type     = "NONE" # Firma x-signature validada dentro de L01
       authorizer_id = null
-      invoke_arn    = aws_lambda_function.l10.invoke_arn
-    }
-    l11_post_ventas = {
-      resource_path = "gestion/ventas"
-      http_method   = "POST"
-      auth_type     = "COGNITO_USER_POOLS"
-      authorizer_id = aws_api_gateway_authorizer.trabajadores.id
-      invoke_arn    = aws_lambda_function.l11.invoke_arn
-    }
-    l12_get_kardex = {
-      resource_path = "gestion/kardex"
-      http_method   = "GET"
-      auth_type     = "COGNITO_USER_POOLS"
-      authorizer_id = aws_api_gateway_authorizer.trabajadores.id
-      invoke_arn    = aws_lambda_function.l12.invoke_arn
-    }
-    l13_post_compras = {
-      resource_path = "gestion/compras"
-      http_method   = "POST"
-      auth_type     = "COGNITO_USER_POOLS"
-      authorizer_id = aws_api_gateway_authorizer.trabajadores.id
-      invoke_arn    = aws_lambda_function.l13.invoke_arn
-    }
-    l14_post_recepcion = {
-      resource_path = "gestion/compras/{id}/recepcion"
-      http_method   = "POST"
-      auth_type     = "COGNITO_USER_POOLS"
-      authorizer_id = aws_api_gateway_authorizer.trabajadores.id
-      invoke_arn    = aws_lambda_function.l14.invoke_arn
-    }
-    l15_get_delivery_cliente = {
-      resource_path = "clientes/delivery/{id}"
-      http_method   = "GET"
-      auth_type     = "COGNITO_USER_POOLS"
-      authorizer_id = aws_api_gateway_authorizer.clientes.id
-      invoke_arn    = aws_lambda_function.l15.invoke_arn
-    }
-    l15_get_delivery_gestion = {
-      resource_path = "gestion/delivery/{id}"
-      http_method   = "GET"
-      auth_type     = "COGNITO_USER_POOLS"
-      authorizer_id = aws_api_gateway_authorizer.trabajadores.id
-      invoke_arn    = aws_lambda_function.l15.invoke_arn
-    }
-    l16_post_guias = {
-      resource_path = "gestion/guias-remision"
-      http_method   = "POST"
-      auth_type     = "COGNITO_USER_POOLS"
-      authorizer_id = aws_api_gateway_authorizer.trabajadores.id
-      invoke_arn    = aws_lambda_function.l16.invoke_arn
-    }
-    l17_get_reportes = {
-      resource_path = "gestion/reportes"
-      http_method   = "GET"
-      auth_type     = "COGNITO_USER_POOLS"
-      authorizer_id = aws_api_gateway_authorizer.trabajadores.id
-      invoke_arn    = aws_lambda_function.l17.invoke_arn
+      invoke_arn    = aws_lambda_function.l01.invoke_arn
     }
   }
 
   api_lambda_names = {
     l01 = aws_lambda_function.l01.function_name
-    l02 = aws_lambda_function.l02.function_name
-    l03 = aws_lambda_function.l03.function_name
-    l04 = aws_lambda_function.l04.function_name
-    l05 = aws_lambda_function.l05.function_name
-    l06 = aws_lambda_function.l06.function_name
-    l07 = aws_lambda_function.l07.function_name
-    l08 = aws_lambda_function.l08.function_name
-    l09 = aws_lambda_function.l09.function_name
-    l10 = aws_lambda_function.l10.function_name
-    l11 = aws_lambda_function.l11.function_name
-    l12 = aws_lambda_function.l12.function_name
-    l13 = aws_lambda_function.l13.function_name
-    l14 = aws_lambda_function.l14.function_name
-    l15 = aws_lambda_function.l15.function_name
-    l16 = aws_lambda_function.l16.function_name
-    l17 = aws_lambda_function.l17.function_name
   }
 }
 
-# ─── MÉTODOS E INTEGRACIONES AWS_PROXY ───────────────────────────────────────
+# MÉTODOS E INTEGRACIONES AWS_PROXY
 
 resource "aws_api_gateway_method" "routes" {
   for_each             = local.api_routes
@@ -330,7 +194,7 @@ resource "aws_api_gateway_integration" "routes" {
   uri                     = each.value.invoke_arn
 }
 
-# ─── DEPLOYMENT & STAGE ──────────────────────────────────────────────────────
+# DEPLOYMENT & STAGE
 
 resource "aws_api_gateway_deployment" "main" {
   rest_api_id = aws_api_gateway_rest_api.main.id
@@ -403,14 +267,14 @@ resource "aws_api_gateway_method_settings" "all" {
   }
 }
 
-# ─── WAF REGIONAL → REST API STAGE ───────────────────────────────────────────
+# WAF REGIONAL → REST API STAGE
 
 resource "aws_wafv2_web_acl_association" "api_gateway" {
   resource_arn = aws_api_gateway_stage.main.arn
   web_acl_arn  = aws_wafv2_web_acl.regional.arn
 }
 
-# ─── PERMISOS API GATEWAY → LAMBDAS (L01–L17) ─────────────────────────────────
+# PERMISOS API GATEWAY → LAMBDA L01 (webhook)
 
 resource "aws_lambda_permission" "apigw" {
   for_each      = local.api_lambda_names
@@ -418,5 +282,5 @@ resource "aws_lambda_permission" "apigw" {
   action        = "lambda:InvokeFunction"
   function_name = each.value
   principal     = "apigateway.amazonaws.com"
-  source_arn    = "${aws_api_gateway_rest_api.main.execution_arn}/*/*"
+  source_arn    = "${aws_api_gateway_rest_api.main.execution_arn}/*/POST/webhooks/pagos"
 }
