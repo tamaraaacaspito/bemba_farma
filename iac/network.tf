@@ -520,6 +520,17 @@ resource "aws_security_group_rule" "redis_ingress_ecs" {
   source_security_group_id = aws_security_group.ecs.id
 }
 
+# APP-01 hacia los endpoints de interfaz mediante sus IP privadas.
+resource "aws_security_group_rule" "ecs_to_vpce" {
+  type                     = "egress"
+  security_group_id        = aws_security_group.ecs.id
+  description              = "Salida HTTPS hacia endpoints privados"
+  from_port                = 443
+  to_port                  = 443
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.vpce.id
+}
+
 resource "aws_security_group_rule" "vpce_ingress_ecs" {
   type                     = "ingress"
   security_group_id        = aws_security_group.vpce.id
@@ -530,8 +541,8 @@ resource "aws_security_group_rule" "vpce_ingress_ecs" {
   source_security_group_id = aws_security_group.ecs.id
 }
 
-# Las rutas de las subredes privadas envian S3 al Gateway Endpoint y el
-# trafico externo al NAT de su AZ. El egreso HTTPS cubre ambos destinos.
+# Las rutas privadas dirigen S3 al Gateway Endpoint y el trafico externo al NAT
+# de su AZ. Los endpoints de interfaz resuelven a IP privadas dentro de la VPC.
 resource "aws_security_group_rule" "ecs_egress_https" {
   type              = "egress"
   security_group_id = aws_security_group.ecs.id
