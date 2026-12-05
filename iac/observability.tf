@@ -1,7 +1,4 @@
-# ─────────────────────────────────────────────────────────────────────────────
-# iac/observability.tf  —  BembaFarma V3
 # SNS Topic (cifrado con KMS CMK) y Alarmas CloudWatch
-# ─────────────────────────────────────────────────────────────────────────────
 
 # SNS Topic para Alertas de la Infraestructura cifrado con KMS CMK (Checkov CKV_AWS_26)
 resource "aws_sns_topic" "alerts" {
@@ -16,7 +13,7 @@ resource "aws_sns_topic_subscription" "alerts_email" {
   endpoint  = var.alert_email
 }
 
-# ─── ALARMAS DLQ (> 0 mensajes, D13 / D14) ────────────────────────────────────
+# ALARMAS DLQ (> 0 mensajes, D13 / D14)
 
 resource "aws_cloudwatch_metric_alarm" "dlq_comprobantes" {
   alarm_name          = "${local.name}-dlq-comprobantes-alarm"
@@ -54,10 +51,22 @@ resource "aws_cloudwatch_metric_alarm" "dlq_notificaciones" {
   }
 }
 
-# ─── ALARMAS LAMBDA CRÍTICAS (L11 POS, L19 Fiscal, L20 Notif, L22 Outbox) ──────
+# ALARMAS LAMBDA CRÍTICAS (pagos, fiscal, notificaciones, Outbox)
 
-resource "aws_cloudwatch_metric_alarm" "l11_errors" {
-  alarm_name          = "${local.name}-l11-ventas-pos-errors-alarm"
+locals {
+  lambda_alarms = {
+    l01 = { fn = aws_lambda_function.l01.function_name, desc = "L01 procesar-webhook-pago" }
+    l03 = { fn = aws_lambda_function.l03.function_name, desc = "L03 emitir-documento-fiscal" }
+    l04 = { fn = aws_lambda_function.l04.function_name, desc = "L04 enviar-notificaciones" }
+    l06 = { fn = aws_lambda_function.l06.function_name, desc = "L06 publicar-outbox" }
+    l07 = { fn = aws_lambda_function.l07.function_name, desc = "L07 conciliar-pagos" }
+    l08 = { fn = aws_lambda_function.l08.function_name, desc = "L08 conciliar-fiscal" }
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
+  for_each            = local.lambda_alarms
+  alarm_name          = "${local.name}-${each.key}-errors-alarm"
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = 1
   metric_name         = "Errors"
@@ -65,70 +74,16 @@ resource "aws_cloudwatch_metric_alarm" "l11_errors" {
   period              = 300
   statistic           = "Sum"
   threshold           = 0
-  alarm_description   = "Alerta si L11 registrar-venta-pos registra errores"
-  actions_enabled     = true
+  alarm_description   = "Alerta si ${each.value.desc} registra errores"
+  actions_enabled     = true # Checkov CKV_AWS_319
   alarm_actions       = [aws_sns_topic.alerts.arn]
 
   dimensions = {
-    FunctionName = aws_lambda_function.l11.function_name
+    FunctionName = each.value.fn
   }
 }
 
-resource "aws_cloudwatch_metric_alarm" "l19_errors" {
-  alarm_name          = "${local.name}-l19-comprobantes-errors-alarm"
-  comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = 1
-  metric_name         = "Errors"
-  namespace           = "AWS/Lambda"
-  period              = 300
-  statistic           = "Sum"
-  threshold           = 0
-  alarm_description   = "Alerta si L19 generar-comprobante registra errores"
-  actions_enabled     = true
-  alarm_actions       = [aws_sns_topic.alerts.arn]
-
-  dimensions = {
-    FunctionName = aws_lambda_function.l19.function_name
-  }
-}
-
-resource "aws_cloudwatch_metric_alarm" "l20_errors" {
-  alarm_name          = "${local.name}-l20-notificaciones-errors-alarm"
-  comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = 1
-  metric_name         = "Errors"
-  namespace           = "AWS/Lambda"
-  period              = 300
-  statistic           = "Sum"
-  threshold           = 0
-  alarm_description   = "Alerta si L20 enviar-notificacion registra errores"
-  actions_enabled     = true
-  alarm_actions       = [aws_sns_topic.alerts.arn]
-
-  dimensions = {
-    FunctionName = aws_lambda_function.l20.function_name
-  }
-}
-
-resource "aws_cloudwatch_metric_alarm" "l22_errors" {
-  alarm_name          = "${local.name}-l22-outbox-errors-alarm"
-  comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = 1
-  metric_name         = "Errors"
-  namespace           = "AWS/Lambda"
-  period              = 300
-  statistic           = "Sum"
-  threshold           = 0
-  alarm_description   = "Alerta si L22 publicar-outbox registra errores"
-  actions_enabled     = true
-  alarm_actions       = [aws_sns_topic.alerts.arn]
-
-  dimensions = {
-    FunctionName = aws_lambda_function.l22.function_name
-  }
-}
-
-# ─── ALARMAS API GATEWAY, RDS Y REDIS ────────────────────────────────────────
+# ALARMAS API GATEWAY, RDS Y REDIS
 
 resource "aws_cloudwatch_metric_alarm" "api_5xx_errors" {
   alarm_name          = "${local.name}-api-5xx-errors-alarm"
