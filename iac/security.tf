@@ -103,6 +103,144 @@ resource "aws_kms_alias" "main" {
   target_key_id = aws_kms_key.main.key_id
 }
 
+
+# Clave dedicada a Cognito MRR. La clave anterior sigue protegiendo sus datos.
+data "aws_iam_policy_document" "cognito_mrk" {
+  statement {
+    sid       = "AccountAdministration"
+    effect    = "Allow"
+    actions   = ["kms:*"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${local.account_id}:root"]
+    }
+  }
+  statement {
+    sid       = "CognitoUserPoolCryptography"
+    effect    = "Allow"
+    actions   = ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKeyWithoutPlaintext"]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cognito-idp.amazonaws.com", "identitystore.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:aws:cognito-idp:us-east-1:${local.account_id}:userpool/*", "arn:aws:cognito-idp:us-west-2:${local.account_id}:userpool/*"]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "kms:EncryptionContext:aws:cognito-idp:userpool-arn"
+      values   = ["arn:aws:cognito-idp:us-east-1:${local.account_id}:userpool/*", "arn:aws:cognito-idp:us-west-2:${local.account_id}:userpool/*"]
+    }
+  }
+  statement {
+    sid       = "CognitoDescribeKey"
+    effect    = "Allow"
+    actions   = ["kms:DescribeKey"]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cognito-idp.amazonaws.com", "identitystore.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:aws:cognito-idp:us-east-1:${local.account_id}:userpool/*", "arn:aws:cognito-idp:us-west-2:${local.account_id}:userpool/*"]
+    }
+  }
+  # Operaciones efectuadas a traves del servicio Cognito por identidades de la cuenta.
+  statement {
+    sid       = "CognitoViaServiceDescribe"
+    effect    = "Allow"
+    actions   = ["kms:DescribeKey"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:PrincipalAccount"
+      values   = [local.account_id]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["cognito-idp.us-east-1.amazonaws.com", "cognito-idp.us-west-2.amazonaws.com"]
+    }
+  }
+  statement {
+    sid       = "CognitoViaServiceCrypto"
+    effect    = "Allow"
+    actions   = ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKeyWithoutPlaintext"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:PrincipalAccount"
+      values   = [local.account_id]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["cognito-idp.us-east-1.amazonaws.com", "cognito-idp.us-west-2.amazonaws.com"]
+    }
+    condition {
+      test     = "StringLike"
+      variable = "kms:EncryptionContext:aws:cognito-idp:userpool-arn"
+      values   = ["arn:aws:cognito-idp:us-east-1:${local.account_id}:userpool/*", "arn:aws:cognito-idp:us-west-2:${local.account_id}:userpool/*"]
+    }
+  }
+
+}
+resource "aws_kms_key" "cognito" {
+  lifecycle {
+    precondition {
+      condition     = var.aws_region == "us-east-1"
+      error_message = "La clave primaria Cognito debe estar en us-east-1."
+    }
+  }
+  description             = "${local.name} Cognito multi-region primary"
+  multi_region            = true
+  enable_key_rotation     = true
+  deletion_window_in_days = 30
+  policy                  = data.aws_iam_policy_document.cognito_mrk.json
+  tags                    = { Name = "${local.name}-cognito-mrk" }
+}
+resource "aws_kms_replica_key" "cognito" {
+  provider                = aws.dr
+  description             = "${local.name} Cognito multi-region replica"
+  primary_key_arn         = aws_kms_key.cognito.arn
+  deletion_window_in_days = 30
+  policy                  = data.aws_iam_policy_document.cognito_mrk.json
+  tags                    = { Name = "${local.name}-cognito-mrk-dr" }
+}
+resource "aws_kms_alias" "cognito" {
+  name          = "alias/${local.name}-cognito-mrk"
+  target_key_id = aws_kms_key.cognito.key_id
+}
+resource "aws_kms_alias" "cognito_dr" {
+  provider      = aws.dr
+  name          = "alias/${local.name}-cognito-mrk"
+  target_key_id = aws_kms_replica_key.cognito.key_id
+}
+
 # ─── WAF REGIONAL (API Gateway) ──────────────────────────────────────────────
 
 resource "aws_cloudwatch_log_group" "waf_regional" {
@@ -178,6 +316,37 @@ resource "aws_wafv2_web_acl" "regional" {
     }
   }
 
+  rule {
+    name     = "RateGestion"
+    priority = 4
+    action {
+      block {}
+    }
+    statement {
+      rate_based_statement {
+        limit              = var.waf_rate_limit
+        aggregate_key_type = "IP"
+        scope_down_statement {
+          regex_match_statement {
+            regex_string = "(^|/)gestion(/|$)"
+            field_to_match {
+              uri_path {}
+            }
+            text_transformation {
+              priority = 0
+              type     = "NONE"
+            }
+          }
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${local.name}-waf-reg-rate"
+      sampled_requests_enabled   = true
+    }
+  }
+
   visibility_config {
     cloudwatch_metrics_enabled = true
     metric_name                = "${local.name}-waf-regional"
@@ -248,6 +417,37 @@ resource "aws_wafv2_web_acl" "global" {
     }
   }
 
+  rule {
+    name     = "RateInternal"
+    priority = 3
+    action {
+      block {}
+    }
+    statement {
+      rate_based_statement {
+        limit              = var.waf_rate_limit
+        aggregate_key_type = "IP"
+        scope_down_statement {
+          regex_match_statement {
+            regex_string = "^/(interno|docs/gestion)(/|$)"
+            field_to_match {
+              uri_path {}
+            }
+            text_transformation {
+              priority = 0
+              type     = "NONE"
+            }
+          }
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${local.name}-waf-cf-rate"
+      sampled_requests_enabled   = true
+    }
+  }
+
   visibility_config {
     cloudwatch_metrics_enabled = true
     metric_name                = "${local.name}-waf-global"
@@ -306,9 +506,9 @@ resource "aws_iam_role_policy" "cloudtrail" {
 
 data "aws_iam_policy_document" "cloudtrail_s3" {
   statement {
-    sid     = "AWSCloudTrailAclCheck"
-    effect  = "Allow"
-    actions = ["s3:GetBucketAcl"]
+    sid       = "AWSCloudTrailAclCheck"
+    effect    = "Allow"
+    actions   = ["s3:GetBucketAcl"]
     resources = [aws_s3_bucket.logs.arn]
     principals {
       type        = "Service"
@@ -322,9 +522,9 @@ data "aws_iam_policy_document" "cloudtrail_s3" {
   }
 
   statement {
-    sid     = "AWSCloudTrailWrite"
-    effect  = "Allow"
-    actions = ["s3:PutObject"]
+    sid       = "AWSCloudTrailWrite"
+    effect    = "Allow"
+    actions   = ["s3:PutObject"]
     resources = ["${aws_s3_bucket.logs.arn}/cloudtrail/*"]
     principals {
       type        = "Service"
@@ -362,4 +562,79 @@ resource "aws_cloudtrail" "main" {
 
   tags       = { Name = "${local.name}-trail" }
   depends_on = [aws_s3_bucket_policy.logs_cloudtrail]
+}
+
+# ACL independientes para cada pool y asociaciones en la region primaria.
+resource "aws_wafv2_web_acl" "cognito" {
+  for_each = { clientes = aws_cognito_user_pool.clientes.arn, trabajadores = aws_cognito_user_pool.trabajadores.arn }
+  name     = "${local.name}-waf-cognito-${each.key}"
+  scope    = "REGIONAL"
+  default_action {
+    allow {}
+  }
+  rule {
+    name     = "AWSManagedRulesCommonRuleSet"
+    priority = 1
+    override_action {
+      none {}
+    }
+    statement {
+      managed_rule_group_statement {
+        name        = "AWSManagedRulesCommonRuleSet"
+        vendor_name = "AWS"
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${local.name}-cognito-${each.key}-common"
+      sampled_requests_enabled   = true
+    }
+  }
+  rule {
+    name     = "RateByIP"
+    priority = 2
+    action {
+      block {}
+    }
+    statement {
+      rate_based_statement {
+        limit              = var.waf_cognito_rate_limit
+        aggregate_key_type = "IP"
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${local.name}-cognito-${each.key}-rate"
+      sampled_requests_enabled   = true
+    }
+  }
+  visibility_config {
+    cloudwatch_metrics_enabled = true
+    metric_name                = "${local.name}-cognito-${each.key}"
+    sampled_requests_enabled   = true
+  }
+}
+resource "aws_wafv2_web_acl_association" "cognito" {
+  for_each     = aws_wafv2_web_acl.cognito
+  resource_arn = each.key == "clientes" ? aws_cognito_user_pool.clientes.arn : aws_cognito_user_pool.trabajadores.arn
+  web_acl_arn  = each.value.arn
+}
+
+variable "waf_rate_limit" {
+  description = "Solicitudes por IP en ventana de cinco minutos para rutas internas."
+  type        = number
+  default     = 2000
+  validation {
+    condition     = var.waf_rate_limit >= 100 && floor(var.waf_rate_limit) == var.waf_rate_limit
+    error_message = "El limite WAF debe ser un entero de al menos 100."
+  }
+}
+variable "waf_cognito_rate_limit" {
+  description = "Solicitudes por IP en ventana de cinco minutos para cada pool Cognito."
+  type        = number
+  default     = 1000
+  validation {
+    condition     = var.waf_cognito_rate_limit >= 100 && floor(var.waf_cognito_rate_limit) == var.waf_cognito_rate_limit
+    error_message = "El limite WAF de Cognito debe ser un entero de al menos 100."
+  }
 }

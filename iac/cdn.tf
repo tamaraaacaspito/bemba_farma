@@ -30,6 +30,65 @@ resource "aws_cloudfront_origin_access_control" "docs" {
   signing_protocol                  = "sigv4"
 }
 
+
+variable "cloudfront_signing_public_key_pem" {
+  description = "Clave publica PEM de verificacion de URLs CloudFront; la clave privada se almacena fuera de Terraform."
+  type        = string
+  default     = null
+  nullable    = true
+  validation {
+    condition     = var.cloudfront_signing_public_key_pem == null ? true : can(regex("^-----BEGIN PUBLIC KEY-----\\r?\\n[A-Za-z0-9+/=\\r\\n]+\\r?\\n-----END PUBLIC KEY-----$", trimspace(var.cloudfront_signing_public_key_pem)))
+    error_message = "Introduzca una clave publica PEM con cabeceras PUBLIC KEY."
+  }
+}
+resource "aws_cloudfront_public_key" "documents" {
+  count       = var.cloudfront_signing_public_key_pem == null ? 0 : 1
+  name        = "${local.name}-documents"
+  encoded_key = var.cloudfront_signing_public_key_pem
+}
+resource "aws_cloudfront_key_group" "documents" {
+  count = var.cloudfront_signing_public_key_pem == null ? 0 : 1
+  name  = "${local.name}-documents"
+  items = [aws_cloudfront_public_key.documents[0].id]
+}
+resource "aws_secretsmanager_secret" "cloudfront_signing" {
+  name                    = "${local.name}/cloudfront/signing-key"
+  description             = "Clave privada para firma de URLs CloudFront, cargada fuera de Terraform"
+  kms_key_id              = aws_kms_key.main.arn
+  recovery_window_in_days = 30
+}
+# La funcion transforma solo rutas web sin extension; nunca intercepta documentos.
+resource "aws_cloudfront_function" "spa_rewrite" {
+  name    = "${local.name}-spa-rewrite"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code    = <<-JS
+    function handler(event) {
+      var request = event.request;
+      var uri = request.uri;
+      if (uri === '/interno' || uri === '/interno/') {
+        request.uri = '/interno/index.html';
+      } else if (uri.startsWith('/interno/') && uri.substring(uri.lastIndexOf('/') + 1).indexOf('.') === -1) {
+        request.uri = '/interno/index.html';
+      } else if (!uri.startsWith('/interno/') && uri.substring(uri.lastIndexOf('/') + 1).indexOf('.') === -1) {
+        request.uri = '/index.html';
+      }
+      return request;
+    }
+  JS
+}
+
+resource "aws_cloudfront_function" "deny_documents" {
+  name    = "${local.name}-deny-documents"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code    = <<-JS
+    function handler(event) {
+      return { statusCode: 403, statusDescription: 'Forbidden' };
+    }
+  JS
+}
+
 # ─── CLOUDFRONT DISTRIBUTION ─────────────────────────────────────────────────
 
 resource "aws_cloudfront_distribution" "main" {
@@ -81,12 +140,42 @@ resource "aws_cloudfront_distribution" "main" {
     cached_methods         = ["GET", "HEAD"]
     compress               = true
 
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.spa_rewrite.arn
+    }
+
     forwarded_values {
       query_string = false
       cookies { forward = "none" }
     }
 
-    # SPA — redirigir rutas no encontradas al index.html (manejado por error_response)
+    # SPA — el viewer-request reescribe rutas de navegacion al index.
+    min_ttl     = 0
+    default_ttl = 86400
+    max_ttl     = 31536000
+  }
+
+  # ─── BEHAVIOR: /interno → S3 web interno ────────────────────────────────
+
+  ordered_cache_behavior {
+    path_pattern           = "/interno"
+    target_origin_id       = "s3-web-interno"
+    viewer_protocol_policy = "redirect-to-https"
+    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
+    cached_methods         = ["GET", "HEAD"]
+    compress               = true
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.spa_rewrite.arn
+    }
+
+    forwarded_values {
+      query_string = false
+      cookies { forward = "none" }
+    }
+
     min_ttl     = 0
     default_ttl = 86400
     max_ttl     = 31536000
@@ -102,6 +191,11 @@ resource "aws_cloudfront_distribution" "main" {
     cached_methods         = ["GET", "HEAD"]
     compress               = true
 
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.spa_rewrite.arn
+    }
+
     forwarded_values {
       query_string = false
       cookies { forward = "none" }
@@ -112,61 +206,42 @@ resource "aws_cloudfront_distribution" "main" {
     max_ttl     = 31536000
   }
 
-  # ─── BEHAVIOR: /documentos-clientes/* → S3 docs (OAC, firmado) ────────────
+  # Las rutas actuales y las heredadas comparten la misma proteccion.
+  dynamic "ordered_cache_behavior" {
+    for_each = [
+      "/docs/clientes",
+      "/docs/clientes/*",
+      "/docs/gestion",
+      "/docs/gestion/*",
+      "/documentos-clientes",
+      "/documentos-clientes/*",
+      "/documentos-internos",
+      "/documentos-internos/*"
+    ]
+    content {
+      path_pattern           = ordered_cache_behavior.value
+      target_origin_id       = "s3-docs"
+      viewer_protocol_policy = "redirect-to-https"
+      allowed_methods        = ["GET", "HEAD"]
+      cached_methods         = ["GET", "HEAD"]
+      compress               = true
+      trusted_key_groups     = var.cloudfront_signing_public_key_pem == null ? [] : [aws_cloudfront_key_group.documents[0].id]
 
-  ordered_cache_behavior {
-    path_pattern           = "/documentos-clientes/*"
-    target_origin_id       = "s3-docs"
-    viewer_protocol_policy = "redirect-to-https"
-    allowed_methods        = ["GET", "HEAD"]
-    cached_methods         = ["GET", "HEAD"]
-    compress               = true
-
-    forwarded_values {
-      query_string = false
-      cookies { forward = "none" }
+      dynamic "function_association" {
+        for_each = var.cloudfront_signing_public_key_pem == null ? [1] : []
+        content {
+          event_type   = "viewer-request"
+          function_arn = aws_cloudfront_function.deny_documents.arn
+        }
+      }
+      forwarded_values {
+        query_string = false
+        cookies { forward = "none" }
+      }
+      min_ttl     = 0
+      default_ttl = 0
+      max_ttl     = 0
     }
-
-    # Documentos privados no deben cachearse en edge sin firma
-    min_ttl     = 0
-    default_ttl = 0
-    max_ttl     = 0
-  }
-
-  # ─── BEHAVIOR: /documentos-internos/* → S3 docs (OAC, firmado, WAF) ───────
-
-  ordered_cache_behavior {
-    path_pattern           = "/documentos-internos/*"
-    target_origin_id       = "s3-docs"
-    viewer_protocol_policy = "redirect-to-https"
-    allowed_methods        = ["GET", "HEAD"]
-    cached_methods         = ["GET", "HEAD"]
-    compress               = true
-
-    forwarded_values {
-      query_string = false
-      cookies { forward = "none" }
-    }
-
-    min_ttl     = 0
-    default_ttl = 0
-    max_ttl     = 0
-  }
-
-  # ─── SPA FALLBACK (404 → index.html) ──────────────────────────────────────
-
-  custom_error_response {
-    error_code            = 404
-    response_code         = 200
-    response_page_path    = "/index.html"
-    error_caching_min_ttl = 0
-  }
-
-  custom_error_response {
-    error_code            = 403
-    response_code         = 200
-    response_page_path    = "/index.html"
-    error_caching_min_ttl = 0
   }
 
   # ─── GEO RESTRICTION ──────────────────────────────────────────────────────
@@ -180,7 +255,7 @@ resource "aws_cloudfront_distribution" "main" {
   # ─── TLS ──────────────────────────────────────────────────────────────────
 
   viewer_certificate {
-    cloudfront_default_certificate = true   # Cambiar por ACM si hay dominio
+    cloudfront_default_certificate = true # Cambiar por ACM si hay dominio
     # acm_certificate_arn      = var.acm_cert_arn
     # ssl_support_method       = "sni-only"
     # minimum_protocol_version = "TLSv1.2_2021"
@@ -206,9 +281,9 @@ resource "aws_s3_bucket_policy" "web_ecommerce" {
 
 data "aws_iam_policy_document" "web_ecommerce_bucket" {
   statement {
-    sid     = "DenyNonTLS"
-    effect  = "Deny"
-    actions = ["s3:*"]
+    sid       = "DenyNonTLS"
+    effect    = "Deny"
+    actions   = ["s3:*"]
     resources = [aws_s3_bucket.web_ecommerce.arn, "${aws_s3_bucket.web_ecommerce.arn}/*"]
     principals {
       type        = "*"
@@ -221,9 +296,9 @@ data "aws_iam_policy_document" "web_ecommerce_bucket" {
     }
   }
   statement {
-    sid     = "AllowCloudFrontOAC"
-    effect  = "Allow"
-    actions = ["s3:GetObject"]
+    sid       = "AllowCloudFrontOAC"
+    effect    = "Allow"
+    actions   = ["s3:GetObject"]
     resources = ["${aws_s3_bucket.web_ecommerce.arn}/*"]
     principals {
       type        = "Service"
@@ -246,9 +321,9 @@ resource "aws_s3_bucket_policy" "web_interno" {
 
 data "aws_iam_policy_document" "web_interno_bucket" {
   statement {
-    sid     = "DenyNonTLS"
-    effect  = "Deny"
-    actions = ["s3:*"]
+    sid       = "DenyNonTLS"
+    effect    = "Deny"
+    actions   = ["s3:*"]
     resources = [aws_s3_bucket.web_interno.arn, "${aws_s3_bucket.web_interno.arn}/*"]
     principals {
       type        = "*"
@@ -261,9 +336,9 @@ data "aws_iam_policy_document" "web_interno_bucket" {
     }
   }
   statement {
-    sid     = "AllowCloudFrontOAC"
-    effect  = "Allow"
-    actions = ["s3:GetObject"]
+    sid       = "AllowCloudFrontOAC"
+    effect    = "Allow"
+    actions   = ["s3:GetObject"]
     resources = ["${aws_s3_bucket.web_interno.arn}/*"]
     principals {
       type        = "Service"
