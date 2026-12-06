@@ -8,3 +8,4 @@ iac/.terraform/
 iac/lambda.zip
 *.tfstate
 *.tfstate.*
+/docs/

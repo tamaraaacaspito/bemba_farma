@@ -1,14 +1,14 @@
 locals {
-  app01_name      = "${local.name}-app01"
-  app01_port      = 8080
-  app01_db_user   = var.app_db_user
-  app01_subnets   = [aws_subnet.private_a.id, aws_subnet.private_b.id]
-  app01_proxy_id  = element(split(":", aws_db_proxy.main.arn), 6)
-  app01_cf_key_id = var.cloudfront_signing_public_key_pem == null ? "" : aws_cloudfront_public_key.documents[0].id
+  app_name      = "${local.name}-app-01"
+  app_port      = 8080
+  app_db_user   = var.app_db_user
+  app_subnets   = [aws_subnet.private_a.id, aws_subnet.private_b.id]
+  app_proxy_id  = element(split(":", aws_db_proxy.main.arn), 6)
+  app_cf_key_id = var.cloudfront_signing_public_key_pem == null ? "" : aws_cloudfront_public_key.documents[0].id
 }
 
 resource "aws_ecr_repository" "app_01" {
-  name                 = local.app01_name
+  name                 = local.app_name
   image_tag_mutability = "IMMUTABLE"
   force_delete         = !var.enable_deletion_protection
 
@@ -21,7 +21,7 @@ resource "aws_ecr_repository" "app_01" {
     kms_key         = aws_kms_key.main.arn
   }
 
-  tags = { Name = local.app01_name }
+  tags = { Name = local.app_name }
 }
 
 resource "aws_ecr_lifecycle_policy" "app_01" {
@@ -42,11 +42,11 @@ resource "aws_ecr_lifecycle_policy" "app_01" {
 }
 
 resource "aws_cloudwatch_log_group" "ecs_app01" {
-  name              = "/ecs/${local.app01_name}"
+  name              = "/ecs/${local.app_name}"
   retention_in_days = var.log_retention_days
   kms_key_id        = aws_kms_key.main.arn
 
-  tags = { Name = "${local.app01_name}-logs" }
+  tags = { Name = "${local.app_name}-logs" }
 }
 
 data "aws_iam_policy_document" "ecs_assume" {
@@ -93,7 +93,7 @@ data "aws_iam_policy_document" "app01_task" {
     effect  = "Allow"
     actions = ["rds-db:connect"]
     resources = [
-      "arn:aws:rds-db:${var.aws_region}:${local.account_id}:dbuser:${local.app01_proxy_id}/${local.app01_db_user}"
+      "arn:aws:rds-db:${var.aws_region}:${local.account_id}:dbuser:${local.app_proxy_id}/${local.app_db_user}"
     ]
   }
 
@@ -114,6 +114,13 @@ data "aws_iam_policy_document" "app01_task" {
     sid       = "WriteDeliveryEvidence"
     effect    = "Allow"
     actions   = ["s3:PutObject", "s3:AbortMultipartUpload", "s3:GetObject"]
+    resources = ["${aws_s3_bucket.docs.arn}/evidencias/*"]
+  }
+
+  statement {
+    sid       = "DeliveryEvidenceLegalHold"
+    effect    = "Allow"
+    actions   = ["s3:PutObjectLegalHold", "s3:GetObjectLegalHold"]
     resources = ["${aws_s3_bucket.docs.arn}/evidencias/*"]
   }
 
@@ -160,14 +167,14 @@ data "aws_iam_policy_document" "app01_task" {
 }
 
 resource "aws_iam_role" "app_01_task" {
-  name               = "${local.name}-app01-task"
+  name               = "${local.name}-app-01-task"
   assume_role_policy = data.aws_iam_policy_document.ecs_assume.json
 
-  tags = { Name = "${local.name}-app01-task" }
+  tags = { Name = "${local.name}-app-01-task" }
 }
 
 resource "aws_iam_role_policy" "app_01_task" {
-  name   = "${local.name}-app01-task"
+  name   = "${local.name}-app-01-task"
   role   = aws_iam_role.app_01_task.id
   policy = data.aws_iam_policy_document.app01_task.json
 }
@@ -177,7 +184,7 @@ resource "aws_lb" "internal" {
   internal                   = true
   load_balancer_type         = "application"
   security_groups            = [aws_security_group.alb.id]
-  subnets                    = local.app01_subnets
+  subnets                    = local.app_subnets
   enable_deletion_protection = var.enable_deletion_protection
   drop_invalid_header_fields = true
   desync_mitigation_mode     = "defensive"
@@ -187,8 +194,8 @@ resource "aws_lb" "internal" {
 }
 
 resource "aws_lb_target_group" "app_01" {
-  name                 = "${local.name}-app01-tg"
-  port                 = local.app01_port
+  name                 = "${local.name}-app-01-tg"
+  port                 = local.app_port
   protocol             = "HTTP"
   target_type          = "ip"
   vpc_id               = aws_vpc.main.id
@@ -205,7 +212,7 @@ resource "aws_lb_target_group" "app_01" {
     protocol            = "HTTP"
   }
 
-  tags = { Name = "${local.name}-app01-tg" }
+  tags = { Name = "${local.name}-app-01-tg" }
 }
 
 resource "aws_lb_listener" "internal" {
@@ -233,7 +240,7 @@ resource "aws_ecs_cluster" "main" {
 }
 
 resource "aws_ecs_task_definition" "app_01" {
-  family                   = local.app01_name
+  family                   = local.app_name
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = var.ecs_cpu
@@ -243,29 +250,29 @@ resource "aws_ecs_task_definition" "app_01" {
 
   runtime_platform {
     operating_system_family = "LINUX"
-    cpu_architecture        = "X86_64"
+    cpu_architecture        = "ARM64"
   }
 
   container_definitions = jsonencode([
     merge(
       {
-        name      = "app01"
+        name      = "app-01"
         image     = var.app_image_uri
         essential = true
 
         portMappings = [{
-          containerPort = local.app01_port
-          hostPort      = local.app01_port
+          containerPort = local.app_port
+          hostPort      = local.app_port
           protocol      = "tcp"
         }]
 
         environment = [
           { name = "NODE_ENV", value = "production" },
-          { name = "PORT", value = tostring(local.app01_port) },
+          { name = "PORT", value = tostring(local.app_port) },
           { name = "DB_HOST", value = aws_db_proxy.main.endpoint },
           { name = "DB_PORT", value = "5432" },
           { name = "DB_NAME", value = var.db_name },
-          { name = "DB_USER", value = local.app01_db_user },
+          { name = "DB_USER", value = local.app_db_user },
           { name = "DB_REGION", value = var.aws_region },
           { name = "DB_IAM_AUTH", value = "true" },
           { name = "DB_SSL", value = "true" },
@@ -274,7 +281,7 @@ resource "aws_ecs_task_definition" "app_01" {
           { name = "REDIS_TLS", value = "true" },
           { name = "S3_DOCS_BUCKET", value = aws_s3_bucket.docs.id },
           { name = "CLOUDFRONT_DOMAIN", value = aws_cloudfront_distribution.main.domain_name },
-          { name = "CLOUDFRONT_KEY_PAIR_ID", value = local.app01_cf_key_id },
+          { name = "CLOUDFRONT_KEY_PAIR_ID", value = local.app_cf_key_id },
           { name = "CLOUDFRONT_SIGNING_SECRET_ARN", value = aws_secretsmanager_secret.cloudfront_signing.arn },
           { name = "PAYMENT_SECRET_ARN", value = aws_secretsmanager_secret.payment_gateway.arn },
           { name = "COGNITO_REGION", value = var.aws_region },
@@ -297,11 +304,11 @@ resource "aws_ecs_task_definition" "app_01" {
     )
   ])
 
-  tags = { Name = local.app01_name }
+  tags = { Name = local.app_name }
 }
 
 resource "aws_ecs_service" "app_01" {
-  name             = local.app01_name
+  name             = local.app_name
   cluster          = aws_ecs_cluster.main.id
   task_definition  = aws_ecs_task_definition.app_01.arn
   desired_count    = var.ecs_desired_count
@@ -309,15 +316,15 @@ resource "aws_ecs_service" "app_01" {
   platform_version = "LATEST"
 
   network_configuration {
-    subnets          = local.app01_subnets
+    subnets          = local.app_subnets
     security_groups  = [aws_security_group.ecs.id]
     assign_public_ip = false
   }
 
   load_balancer {
     target_group_arn = aws_lb_target_group.app_01.arn
-    container_name   = "app01"
-    container_port   = local.app01_port
+    container_name   = "app-01"
+    container_port   = local.app_port
   }
 
   health_check_grace_period_seconds  = 60
@@ -332,5 +339,5 @@ resource "aws_ecs_service" "app_01" {
 
   depends_on = [aws_lb_listener.internal]
 
-  tags = { Name = local.app01_name }
+  tags = { Name = local.app_name }
 }

@@ -164,3 +164,9 @@ variable "enable_dr_replicas" {
   type        = bool
   default     = false
 }
+
+variable "enable_object_lock" {
+  description = "Habilita Object Lock en S3 docs. Desactivado en dev para permitir destroy."
+  type        = bool
+  default     = false
+}
