@@ -4,18 +4,19 @@ APP-01 usa PostgreSQL (RDS Multi-AZ) a traves de RDS Proxy con autenticacion IAM
 El esquema historico de `backend/init.sql` y `backend/structure_only.sql` esta en
 T-SQL (SQL Server) y debe migrarse antes de desplegar la imagen real.
 
-## 1. Crear el usuario IAM de APP-01
+## 1. Crear los usuarios IAM
 
 Ejecutar una sola vez como usuario maestro (`DB_USER`) conectado a la base
 `bembafarma`:
 
 ```sql
--- backend/db/postgres/bootstrap.sql
 \i backend/db/postgres/bootstrap.sql
 ```
 
-El usuario `bemba_app` no tiene password: RDS Proxy valida el token IAM firmado
-por `@aws-sdk/rds-signer` y lo autoriza con `rds_iam`.
+El script crea `bemba_app`, `bemba_pagos`, `bemba_fiscal` y `bemba_jobs`, todos
+sin password y con `GRANT rds_iam`. `bemba_app` lo usa APP-01; los otros tres
+los usan `L01/L07`, `L03/L08` y `L02/L05/L06` respectivamente. Los permisos
+granulares por tabla/esquema se ajustan despues de crear el esquema.
 
 ## 2. Traduccion del esquema
 
@@ -61,11 +62,14 @@ El pool de Sequelize queda en 2 conexiones por tarea, `acquire` 2 s e `idle`
 2. Ejecutar `bootstrap.sql` como usuario maestro.
 3. Traducir y aplicar el esquema.
 4. Cargar seeds.
-5. Desplegar APP-01 con `app_image_uri` apuntando al digest de ECR.
+5. Construir la imagen para `linux/arm64` (Fargate Graviton) y publicarla en ECR.
+6. Desplegar APP-01 con `app_image_uri` apuntando al digest de ECR.
 
 ## 5. Pendiente
 
 - Traducir el esquema completo y los scripts T-SQL.
+- Ajustar los permisos granulares de `bemba_pagos`, `bemba_fiscal` y `bemba_jobs`
+  por tabla o esquema.
 - Probar `rds-db:connect` con el token IAM en staging.
 - Validar TLS contra el CA de RDS (`global-bundle.pem`) en lugar de
   `rejectUnauthorized=false`.
