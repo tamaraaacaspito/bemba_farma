@@ -27,7 +27,10 @@ router.post('/clientes/login', clientesWebController.login);
 router.get('/clientes/perfil', autenticarClienteWeb, clientesWebController.perfil);
 router.get('/clientes/mis-pedidos', autenticarClienteWeb, clientesWebController.misPedidos);
 
-router.post('/clientes/pedidos', pedidosWebController.crearDesdeWeb);
+router.post('/clientes/pedidos', autenticarClienteWeb, (req, res, next) => {
+    req.body.cliente_web_id = req.clienteWeb.id;
+    return pedidosWebController.crearDesdeWeb(req, res, next);
+});
 router.get('/clientes/pedidos', autenticarClienteWeb, (req, res, next) => {
     req.params.clienteId = req.clienteWeb.id;
     return pedidosWebController.historialPorCliente(req, res, next);
