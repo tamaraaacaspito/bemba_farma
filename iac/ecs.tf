@@ -1,6 +1,6 @@
 locals {
   app_name      = "${local.name}-app-01"
-  app_port      = 8080
+  app_port      = var.app_port
   app_db_user   = var.app_db_user
   app_subnets   = [aws_subnet.private_a.id, aws_subnet.private_b.id]
   app_proxy_id  = element(split(":", aws_db_proxy.main.arn), 6)
@@ -125,14 +125,45 @@ data "aws_iam_policy_document" "app01_task" {
   }
 
   statement {
-    sid       = "ListDeliveryEvidence"
+    sid    = "ReadWriteBusinessDocuments"
+    effect = "Allow"
+    actions = [
+      "s3:GetObject",
+      "s3:PutObject"
+    ]
+    resources = [
+      "${aws_s3_bucket.docs.arn}/cotizaciones/*",
+      "${aws_s3_bucket.docs.arn}/fichas/*",
+      "${aws_s3_bucket.docs.arn}/reportes/*"
+    ]
+  }
+
+  statement {
+    sid     = "ReadFiscalDocuments"
+    effect  = "Allow"
+    actions = ["s3:GetObject"]
+    resources = [
+      "${aws_s3_bucket.docs.arn}/comprobantes/*",
+      "${aws_s3_bucket.docs.arn}/guias/*"
+    ]
+  }
+
+  statement {
+    sid       = "ListDocuments"
     effect    = "Allow"
     actions   = ["s3:ListBucket"]
     resources = [aws_s3_bucket.docs.arn]
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
-      values   = ["evidencias/*"]
+      values = [
+        "evidencias/*",
+        "fichas/*",
+        "cotizaciones/*",
+        "reportes/*",
+        "comprobantes/*",
+        "guias/*"
+      ]
     }
   }
 
@@ -179,6 +210,7 @@ resource "aws_iam_role_policy" "app_01_task" {
   policy = data.aws_iam_policy_document.app01_task.json
 }
 
+#checkov:skip=CKV_AWS_91:Access logs del ALB pendientes de policy del bucket en PR5
 resource "aws_lb" "internal" {
   name                       = "${local.name}-alb-int"
   internal                   = true
@@ -215,6 +247,7 @@ resource "aws_lb_target_group" "app_01" {
   tags = { Name = "${local.name}-app-01-tg" }
 }
 
+#checkov:skip=CKV_AWS_2:HTTP privado VPC Link -> ALB interno, excepcion de diseno
 resource "aws_lb_listener" "internal" {
   load_balancer_arn = aws_lb.internal.arn
   port              = 80
