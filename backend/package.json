@@ -1,7 +1,7 @@
 {
-  "name": "drogueria-eka-backend",
+  "name": "bembafarma-backend",
   "version": "1.0.0",
-  "description": "API REST — Sistema de Gestión de Inventarios Droguería EKA S.A.C.",
+  "description": "API REST — BembaFarma",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

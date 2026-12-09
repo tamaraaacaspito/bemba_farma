@@ -15,8 +15,11 @@ Ejecutar una sola vez como usuario maestro (`DB_USER`) conectado a la base
 
 El script crea `bemba_app`, `bemba_pagos`, `bemba_fiscal` y `bemba_jobs`, todos
 sin password y con `GRANT rds_iam`. `bemba_app` lo usa APP-01; los otros tres
-los usan `L01/L07`, `L03/L08` y `L02/L05/L06` respectivamente. Los permisos
-granulares por tabla/esquema se ajustan despues de crear el esquema.
+los usan `L01/L07`, `L03/L08` y `L02/L05/L06` respectivamente.
+
+En la demo academica los cuatro roles comparten permisos DML sobre `public`.
+En produccion se deben acotar por tabla o esquema segun la capacidad de cada
+funcion.
 
 ## 2. Traduccion del esquema
 

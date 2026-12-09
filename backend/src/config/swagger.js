@@ -8,12 +8,12 @@ const opciones = {
     definition: {
         openapi: '3.0.0',
         info: {
-            title: 'Droguería EKA — API REST',
+            title: 'BembaFarma — API REST',
             version: '1.0.0',
-            description: 'Sistema de Gestión de Inventarios para Droguería EKA S.A.C. · Tesis SENATI 2026',
+            description: 'Gestión comercial y logística multisucursal · BembaFarma',
             contact: {
-                name: 'Equipo EKA · Deniss Figueroa / Tamara Solano',
-                email: 'admin@drogueria-eka.com'
+                name: 'Equipo BembaFarma',
+                email: 'admin@bembafarma.com.pe'
             }
         },
         servers: [
@@ -48,7 +48,7 @@ function configurarSwagger(app) {
 
     app.get('/docs.json', (_req, res) => res.json(spec));
 
-    console.log('📄 Swagger UI disponible en http://localhost:8080/docs');
+    console.log('Swagger UI disponible en http://localhost:8080/docs');
 }
 
 module.exports = { configurarSwagger };
