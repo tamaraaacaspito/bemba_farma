@@ -210,13 +210,16 @@ resource "aws_s3_bucket_logging" "docs" {
 locals {
   docs_glacier_ir_prefixes = ["comprobantes/", "guias/", "evidencias/", "cotizaciones/", "reportes/"]
 
-  # Días de retención. comprobantes/ y guias/ no tienen borrado automático
-  # (plazo legal y prescripción tributaria).
+  # Días de retención. comprobantes/, guias/ y evidencias/ no tienen borrado
+  # automático (plazo legal, prescripción tributaria y reclamos abiertos).
   docs_retention_days = {
-    "evidencias/"   = 365
     "reportes/"     = 365
     "cotizaciones/" = 730
   }
+
+  # Al año pasan a Deep Archive. Las versiones reemplazadas o borradas se
+  # eliminan a los 30 días (Ley 29733).
+  docs_deep_archive_prefixes = ["evidencias/"]
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "docs" {
@@ -265,6 +268,55 @@ resource "aws_s3_bucket_lifecycle_configuration" "docs" {
       noncurrent_version_expiration {
         noncurrent_days = 30
       }
+    }
+  }
+
+  dynamic "rule" {
+    for_each = toset(local.docs_deep_archive_prefixes)
+    content {
+      id     = "${trimsuffix(rule.value, "/")}-deep-archive"
+      status = "Enabled"
+      filter {
+        and {
+          prefix                   = rule.value
+          object_size_greater_than = 131072
+        }
+      }
+      transition {
+        days          = 365
+        storage_class = "DEEP_ARCHIVE"
+      }
+    }
+  }
+
+  dynamic "rule" {
+    for_each = toset(local.docs_deep_archive_prefixes)
+    content {
+      id     = "${trimsuffix(rule.value, "/")}-versiones"
+      status = "Enabled"
+      filter {
+        prefix = rule.value
+      }
+      noncurrent_version_expiration {
+        noncurrent_days = 30
+      }
+    }
+  }
+
+  # Fichas técnicas: la vigente se queda en Standard; las versiones retiradas
+  # pasan a Glacier Instant Retrieval al año.
+  rule {
+    id     = "fichas-versiones-retiradas"
+    status = "Enabled"
+    filter {
+      and {
+        prefix                   = "fichas/"
+        object_size_greater_than = 131072
+      }
+    }
+    noncurrent_version_transition {
+      noncurrent_days = 365
+      storage_class   = "GLACIER_IR"
     }
   }
 }
@@ -328,6 +380,13 @@ resource "aws_s3_bucket_lifecycle_configuration" "docs_dr" {
   bucket     = aws_s3_bucket.docs_dr[0].id
   depends_on = [aws_s3_bucket_versioning.docs_dr]
 
+  rule {
+    id     = "abort-multipart"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
+  }
+
   dynamic "rule" {
     for_each = toset(local.docs_replicated_prefixes)
     content {
@@ -347,15 +406,30 @@ resource "aws_s3_bucket_lifecycle_configuration" "docs_dr" {
   }
 
   dynamic "rule" {
-    for_each = { for prefix, days in local.docs_retention_days : prefix => days if contains(local.docs_replicated_prefixes, prefix) }
+    for_each = toset(local.docs_deep_archive_prefixes)
     content {
-      id     = "${trimsuffix(rule.key, "/")}-retencion"
+      id     = "${trimsuffix(rule.value, "/")}-deep-archive"
       status = "Enabled"
       filter {
-        prefix = rule.key
+        and {
+          prefix                   = rule.value
+          object_size_greater_than = 131072
+        }
       }
-      expiration {
-        days = rule.value
+      transition {
+        days          = 365
+        storage_class = "DEEP_ARCHIVE"
+      }
+    }
+  }
+
+  dynamic "rule" {
+    for_each = toset(local.docs_deep_archive_prefixes)
+    content {
+      id     = "${trimsuffix(rule.value, "/")}-versiones"
+      status = "Enabled"
+      filter {
+        prefix = rule.value
       }
       noncurrent_version_expiration {
         noncurrent_days = 30
