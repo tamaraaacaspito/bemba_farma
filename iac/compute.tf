@@ -372,6 +372,8 @@ resource "aws_lambda_function" "l01" {
       DB_PROXY_HOST      = aws_db_proxy.main.endpoint
       DB_USER            = local.db_user_pagos
       REDIS_HOST         = aws_elasticache_replication_group.main.primary_endpoint_address
+      REDIS_PORT         = "6379"
+      REDIS_TLS          = "true"
       REDIS_USER         = aws_elasticache_user.lambda.user_name
       REDIS_IAM_AUTH     = "true"
       REDIS_CACHE_NAME   = aws_elasticache_replication_group.main.replication_group_id
@@ -570,6 +572,8 @@ resource "aws_lambda_function" "l05" {
       DB_PROXY_HOST    = aws_db_proxy.main.endpoint
       DB_USER          = local.db_user_jobs
       REDIS_HOST       = aws_elasticache_replication_group.main.primary_endpoint_address
+      REDIS_PORT       = "6379"
+      REDIS_TLS        = "true"
       REDIS_USER       = aws_elasticache_user.lambda.user_name
       REDIS_IAM_AUTH   = "true"
       REDIS_CACHE_NAME = aws_elasticache_replication_group.main.replication_group_id
@@ -663,6 +667,8 @@ resource "aws_lambda_function" "l07" {
       DB_PROXY_HOST      = aws_db_proxy.main.endpoint
       DB_USER            = local.db_user_pagos
       REDIS_HOST         = aws_elasticache_replication_group.main.primary_endpoint_address
+      REDIS_PORT         = "6379"
+      REDIS_TLS          = "true"
       REDIS_USER         = aws_elasticache_user.lambda.user_name
       REDIS_IAM_AUTH     = "true"
       REDIS_CACHE_NAME   = aws_elasticache_replication_group.main.replication_group_id
