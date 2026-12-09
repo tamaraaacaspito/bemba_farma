@@ -1,12 +1,17 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# iac/auth.tf  —  BembaFarma V3
-# 2 Cognito User Pools: clientes B2C/B2B (MFA opcional) + trabajadores (MFA obligatorio)
+# iac/auth.tf  —  BembaFarma V6.2 (FinOps)
+# 2 Cognito User Pools:
+#   - clientes: tier LITE, auto-registro, MFA opcional (TOTP), tokens 1h/30d
+#   - trabajadores: tier ESSENTIALS, alta solo admin, MFA obligatorio, tokens 60m/1d
+# (WAF Cognito ya asociado en iac/security.tf)
 # ─────────────────────────────────────────────────────────────────────────────
 
-# ─── POOL 1: CLIENTES B2C / B2B ──────────────────────────────────────────────
+# ─── POOL 1: CLIENTES B2C / B2B (FinOps: LITE) ──────────────────────────────
 
 resource "aws_cognito_user_pool" "clientes" {
-  name = "${local.name}-pool-clientes"
+  #checkov:skip=CKV_AWS_136:FinOps LITE/ESSENTIALS + control compensatorio con WAF Cognito
+  name           = "${local.name}-pool-clientes"
+  user_pool_tier = "LITE"
 
   # Atributos
   username_attributes      = ["email"]
@@ -22,20 +27,19 @@ resource "aws_cognito_user_pool" "clientes" {
     temporary_password_validity_days = 7
   }
 
-  # MFA opcional para clientes (D07)
+  # MFA opcional para clientes (TOTP gratis, compatible con LITE)
   mfa_configuration = "OPTIONAL"
   software_token_mfa_configuration {
     enabled = true
   }
 
-  # Verificación por email
+  # Verificación por email (en PR 5 se migra a SES al crear la identidad)
   verification_message_template {
     default_email_option = "CONFIRM_WITH_CODE"
   }
 
-  # Expiración de tokens
-  user_pool_add_ons {
-    advanced_security_mode = "ENFORCED"  # Checkov CKV_AWS_136
+  email_configuration {
+    email_sending_account = "COGNITO_DEFAULT"
   }
 
   # Account recovery solo por email
@@ -86,14 +90,20 @@ resource "aws_cognito_user_pool_client" "clientes_web" {
   ]
 }
 
-# ─── POOL 2: TRABAJADORES INTERNOS (MFA OBLIGATORIO) ─────────────────────────
+# ─── POOL 2: TRABAJADORES INTERNOS (ESSENTIALS + MFA OBLIGATORIO) ────────────
 
 resource "aws_cognito_user_pool" "trabajadores" {
-  name = "${local.name}-pool-trabajadores"
+  #checkov:skip=CKV_AWS_136:FinOps LITE/ESSENTIALS + control compensatorio con WAF Cognito
+  name           = "${local.name}-pool-trabajadores"
+  user_pool_tier = "ESSENTIALS"
 
-  # Alta administrativa — no auto-registro
+  # Alta administrativa — auto-registro deshabilitado
   username_attributes      = ["email"]
   auto_verified_attributes = ["email"]
+
+  admin_create_user_config {
+    allow_admin_create_user_only = true
+  }
 
   password_policy {
     minimum_length                   = 14
@@ -104,7 +114,7 @@ resource "aws_cognito_user_pool" "trabajadores" {
     temporary_password_validity_days = 3
   }
 
-  # MFA OBLIGATORIO para trabajadores (D07)
+  # MFA OBLIGATORIO para trabajadores (en PR 5 se ajusta a Email OTP vía SES + MRR)
   mfa_configuration = "ON"
   software_token_mfa_configuration {
     enabled = true
@@ -114,8 +124,8 @@ resource "aws_cognito_user_pool" "trabajadores" {
     default_email_option = "CONFIRM_WITH_CODE"
   }
 
-  user_pool_add_ons {
-    advanced_security_mode = "ENFORCED"  # Checkov CKV_AWS_136
+  email_configuration {
+    email_sending_account = "COGNITO_DEFAULT"
   }
 
   # Grupos de roles: VENDEDOR, ALMACENERO, SUPERVISOR, REPARTIDOR, ADMIN
@@ -168,14 +178,14 @@ resource "aws_cognito_user_pool_client" "trabajadores_web" {
 
   supported_identity_providers = ["COGNITO"]
 
-  # Tiempos más cortos para trabajadores internos
-  access_token_validity  = 8    # jornada laboral
-  id_token_validity      = 8
+  # Tiempos cortos para trabajadores internos (30-60 min acorta ventana tras baja F39)
+  access_token_validity  = 60   # minutos
+  id_token_validity      = 60   # minutos
   refresh_token_validity = 1    # día
 
   token_validity_units {
-    access_token  = "hours"
-    id_token      = "hours"
+    access_token  = "minutes"
+    id_token      = "minutes"
     refresh_token = "days"
   }
 

@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# iac/outputs.tf  —  BembaFarma V3
+# iac/outputs.tf  —  BembaFarma V6.2
 # ─────────────────────────────────────────────────────────────────────────────
 
 output "vpc_id" {
@@ -63,21 +63,46 @@ output "redis_primary_endpoint" {
 }
 
 output "sqs_comprobantes_url" {
-  description = "URL de la cola SQS q-comprobantes (L19)"
+  description = "URL de la cola SQS q-comprobantes (L03)"
   value       = aws_sqs_queue.comprobantes.url
 }
 
 output "sqs_notificaciones_url" {
-  description = "URL de la cola SQS q-notificaciones (L20)"
+  description = "URL de la cola SQS q-notificaciones (L04)"
   value       = aws_sqs_queue.notificaciones.url
 }
 
 output "dynamodb_l20_table_name" {
-  description = "Nombre de la tabla DynamoDB para idempotencia de L20"
+  description = "Nombre de la tabla DynamoDB para idempotencia de L04"
   value       = aws_dynamodb_table.l20_idempotencia.name
 }
 
 output "kms_key_arn" {
   description = "ARN de la llave KMS CMK"
   value       = aws_kms_key.main.arn
+}
+
+output "ecr_app_01_repository_url" {
+  description = "URL del repositorio ECR para APP-01 (ECS Fargate)"
+  value       = aws_ecr_repository.app_01.repository_url
+}
+
+output "alb_internal_dns_name" {
+  description = "DNS interno del ALB para APP-01"
+  value       = aws_lb.internal.dns_name
+}
+
+output "alb_internal_arn" {
+  description = "ARN del ALB interno para APP-01"
+  value       = aws_lb.internal.arn
+}
+
+output "ecs_cluster_name" {
+  description = "Nombre del cluster ECS"
+  value       = aws_ecs_cluster.main.name
+}
+
+output "ecs_service_name" {
+  description = "Nombre del servicio ECS APP-01"
+  value       = aws_ecs_service.app_01.name
 }

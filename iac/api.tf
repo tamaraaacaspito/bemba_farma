@@ -41,7 +41,7 @@ resource "aws_api_gateway_account" "main" {
 
 resource "aws_api_gateway_rest_api" "main" {
   name                         = "${local.name}-rest-api"
-  description                  = "BembaFarma V3 REST API regional"
+  description                  = "BembaFarma V6.2 REST API regional"
   disable_execute_api_endpoint = var.domain_name != ""
 
   endpoint_configuration {
@@ -76,6 +76,68 @@ resource "aws_api_gateway_authorizer" "trabajadores" {
   provider_arns   = [aws_cognito_user_pool.trabajadores.arn]
 }
 
+# VPC LINK HACIA APP-01 (NLB interno puente → ALB interno aws_lb.internal)
+# AWS REST API v1 vpc_link requiere un NLB como target; el NLB reenvía TCP:80 al ALB interno.
+
+resource "aws_lb" "apigw_nlb" {
+  name                             = "${local.name}-apigw-nlb"
+  internal                         = true
+  load_balancer_type               = "network"
+  security_groups                  = [aws_security_group.vpc_link.id]
+  subnets                          = [aws_subnet.private_a.id, aws_subnet.private_b.id]
+  enable_cross_zone_load_balancing = true
+  enable_deletion_protection       = var.enable_deletion_protection
+
+  tags = { Name = "${local.name}-apigw-nlb" }
+}
+
+resource "aws_lb_target_group" "apigw_nlb_to_alb" {
+  name        = "${local.name}-nlb-to-alb"
+  port        = 80
+  protocol    = "TCP"
+  target_type = "alb"
+  vpc_id      = aws_vpc.main.id
+
+  health_check {
+    enabled             = true
+    protocol            = "HTTP"
+    path                = var.app_health_check_path
+    matcher             = "200"
+    interval            = 30
+    healthy_threshold   = 2
+    unhealthy_threshold = 3
+  }
+
+  tags = { Name = "${local.name}-nlb-to-alb" }
+}
+
+resource "aws_lb_target_group_attachment" "apigw_nlb_to_alb" {
+  target_group_arn = aws_lb_target_group.apigw_nlb_to_alb.arn
+  target_id        = aws_lb.internal.arn
+  port             = 80
+
+  depends_on = [aws_lb_listener.internal]
+}
+
+resource "aws_lb_listener" "apigw_nlb" {
+  load_balancer_arn = aws_lb.apigw_nlb.arn
+  port              = 80
+  protocol          = "TCP"
+
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.apigw_nlb_to_alb.arn
+  }
+}
+
+resource "aws_api_gateway_vpc_link" "app_01" {
+  name        = "${local.name}-vpc-link"
+  description = "VPC Link REST v1 hacia APP-01 (NLB -> ALB interno)"
+  target_arns = [aws_lb.apigw_nlb.arn]
+
+  tags = { Name = "${local.name}-vpc-link" }
+}
+
 # ÁRBOL DE RECURSOS REST
 
 # Nivel 1: /publico, /clientes, /webhooks, /gestion
@@ -86,80 +148,42 @@ resource "aws_api_gateway_resource" "lvl1" {
   path_part   = each.value
 }
 
-# Nivel 2
-locals {
-  lvl2_resources = {
-    "publico/catalogo"       = { parent = "publico", part = "catalogo" }
-    "clientes/carrito"       = { parent = "clientes", part = "carrito" }
-    "clientes/reservas"      = { parent = "clientes", part = "reservas" }
-    "clientes/pedidos"       = { parent = "clientes", part = "pedidos" }
-    "clientes/cotizaciones"  = { parent = "clientes", part = "cotizaciones" }
-    "clientes/pagos"         = { parent = "clientes", part = "pagos" }
-    "clientes/delivery"      = { parent = "clientes", part = "delivery" }
-    "webhooks/pagos"         = { parent = "webhooks", part = "pagos" }
-    "gestion/ventas"         = { parent = "gestion", part = "ventas" }
-    "gestion/kardex"         = { parent = "gestion", part = "kardex" }
-    "gestion/compras"        = { parent = "gestion", part = "compras" }
-    "gestion/delivery"       = { parent = "gestion", part = "delivery" }
-    "gestion/guias-remision" = { parent = "gestion", part = "guias-remision" }
-    "gestion/reportes"       = { parent = "gestion", part = "reportes" }
-  }
-}
-
-resource "aws_api_gateway_resource" "lvl2" {
-  for_each    = local.lvl2_resources
+# Nivel 2: webhook externo L01
+resource "aws_api_gateway_resource" "webhooks_pagos" {
   rest_api_id = aws_api_gateway_rest_api.main.id
-  parent_id   = aws_api_gateway_resource.lvl1[each.value.parent].id
-  path_part   = each.value.part
+  parent_id   = aws_api_gateway_resource.lvl1["webhooks"].id
+  path_part   = "pagos"
 }
 
-# Nivel 3
-locals {
-  lvl3_resources = {
-    "publico/catalogo/{id}"     = { parent = "publico/catalogo", part = "{id}" }
-    "clientes/carrito/{itemId}" = { parent = "clientes/carrito", part = "{itemId}" }
-    "clientes/delivery/{id}"    = { parent = "clientes/delivery", part = "{id}" }
-    "gestion/compras/{id}"      = { parent = "gestion/compras", part = "{id}" }
-    "gestion/delivery/{id}"     = { parent = "gestion/delivery", part = "{id}" }
-  }
-}
-
-resource "aws_api_gateway_resource" "lvl3" {
-  for_each    = local.lvl3_resources
+# Rutas proxy hacia APP-01 (cubren los 40 casos de uso F01-F40 y las 5 rutas nuevas V6.2)
+resource "aws_api_gateway_resource" "app01_proxy" {
+  for_each    = toset(["publico", "clientes", "gestion"])
   rest_api_id = aws_api_gateway_rest_api.main.id
-  parent_id   = aws_api_gateway_resource.lvl2[each.value.parent].id
-  path_part   = each.value.part
+  parent_id   = aws_api_gateway_resource.lvl1[each.key].id
+  path_part   = "{proxy+}"
 }
 
-# Nivel 4
 locals {
-  lvl4_resources = {
-    "publico/catalogo/{id}/ficha"    = { parent = "publico/catalogo/{id}", part = "ficha" }
-    "gestion/compras/{id}/recepcion" = { parent = "gestion/compras/{id}", part = "recepcion" }
+  app01_proxy_routes = {
+    publico = {
+      auth_type     = "NONE"
+      authorizer_id = null
+    }
+    clientes = {
+      auth_type     = "COGNITO_USER_POOLS"
+      authorizer_id = aws_api_gateway_authorizer.clientes.id
+    }
+    gestion = {
+      auth_type     = "COGNITO_USER_POOLS"
+      authorizer_id = aws_api_gateway_authorizer.trabajadores.id
+    }
   }
-}
 
-resource "aws_api_gateway_resource" "lvl4" {
-  for_each    = local.lvl4_resources
-  rest_api_id = aws_api_gateway_rest_api.main.id
-  parent_id   = aws_api_gateway_resource.lvl3[each.value.parent].id
-  path_part   = each.value.part
-}
+  app01_options_routes = toset(["clientes", "gestion"])
 
-# Mapa unificado de IDs de recursos y rutas con integración Lambda
-locals {
-  all_api_resources = merge(
-    { for k, v in aws_api_gateway_resource.lvl2 : k => v.id },
-    { for k, v in aws_api_gateway_resource.lvl3 : k => v.id },
-    { for k, v in aws_api_gateway_resource.lvl4 : k => v.id }
-  )
-
-  # las rutas de negocio (/publico, /clientes, /gestion) se atienden en
-  # APP-01 (ECS Fargate) mediante VPC Link V2 + ALB interno (se integran en el
-  # PR de API). Aquí solo queda el webhook, que va directo a la Lambda L01.
   api_routes = {
     l01_post_webhook_pagos = {
-      resource_path = "webhooks/pagos"
+      resource_id   = aws_api_gateway_resource.webhooks_pagos.id
       http_method   = "POST"
       auth_type     = "NONE" # Firma x-signature validada dentro de L01
       authorizer_id = null
@@ -172,12 +196,75 @@ locals {
   }
 }
 
-# MÉTODOS E INTEGRACIONES AWS_PROXY
+# MÉTODOS E INTEGRACIONES HTTP_PROXY → APP-01 (ECS Fargate vía VPC Link)
+
+resource "aws_api_gateway_method" "app01_proxy" {
+  for_each             = local.app01_proxy_routes
+  rest_api_id          = aws_api_gateway_rest_api.main.id
+  resource_id          = aws_api_gateway_resource.app01_proxy[each.key].id
+  http_method          = "ANY"
+  authorization        = each.value.auth_type
+  authorizer_id        = each.value.authorizer_id
+  request_validator_id = aws_api_gateway_request_validator.main.id
+
+  request_parameters = {
+    "method.request.path.proxy" = true
+  }
+}
+
+resource "aws_api_gateway_integration" "app01_proxy" {
+  for_each                = local.app01_proxy_routes
+  rest_api_id             = aws_api_gateway_rest_api.main.id
+  resource_id             = aws_api_gateway_resource.app01_proxy[each.key].id
+  http_method             = aws_api_gateway_method.app01_proxy[each.key].http_method
+  integration_http_method = "ANY"
+  type                    = "HTTP_PROXY"
+  connection_type         = "VPC_LINK"
+  connection_id           = aws_api_gateway_vpc_link.app_01.id
+  uri                     = "http://${aws_lb.apigw_nlb.dns_name}/${each.key}/{proxy}"
+
+  request_parameters = {
+    "integration.request.path.proxy" = "method.request.path.proxy"
+  }
+}
+
+# PREFLIGHT CORS → APP-01 (OPTIONS sin autorizador; el navegador no envía JWT)
+# Se reenvía al mismo HTTP_PROXY de APP-01, que responde las cabeceras CORS.
+
+resource "aws_api_gateway_method" "app01_options" {
+  for_each      = local.app01_options_routes
+  rest_api_id   = aws_api_gateway_rest_api.main.id
+  resource_id   = aws_api_gateway_resource.app01_proxy[each.key].id
+  http_method   = "OPTIONS"
+  authorization = "NONE"
+
+  request_parameters = {
+    "method.request.path.proxy" = true
+  }
+}
+
+resource "aws_api_gateway_integration" "app01_options" {
+  for_each                = local.app01_options_routes
+  rest_api_id             = aws_api_gateway_rest_api.main.id
+  resource_id             = aws_api_gateway_resource.app01_proxy[each.key].id
+  http_method             = aws_api_gateway_method.app01_options[each.key].http_method
+  integration_http_method = "OPTIONS"
+  type                    = "HTTP_PROXY"
+  connection_type         = "VPC_LINK"
+  connection_id           = aws_api_gateway_vpc_link.app_01.id
+  uri                     = "http://${aws_lb.apigw_nlb.dns_name}/${each.key}/{proxy}"
+
+  request_parameters = {
+    "integration.request.path.proxy" = "method.request.path.proxy"
+  }
+}
+
+# MÉTODOS E INTEGRACIONES AWS_PROXY → LAMBDA L01 (webhook pagos)
 
 resource "aws_api_gateway_method" "routes" {
   for_each             = local.api_routes
   rest_api_id          = aws_api_gateway_rest_api.main.id
-  resource_id          = local.all_api_resources[each.value.resource_path]
+  resource_id          = each.value.resource_id
   http_method          = each.value.http_method
   authorization        = each.value.auth_type
   authorizer_id        = each.value.authorizer_id
@@ -187,7 +274,7 @@ resource "aws_api_gateway_method" "routes" {
 resource "aws_api_gateway_integration" "routes" {
   for_each                = local.api_routes
   rest_api_id             = aws_api_gateway_rest_api.main.id
-  resource_id             = local.all_api_resources[each.value.resource_path]
+  resource_id             = each.value.resource_id
   http_method             = aws_api_gateway_method.routes[each.key].http_method
   integration_http_method = "POST"
   type                    = "AWS_PROXY"
@@ -202,13 +289,17 @@ resource "aws_api_gateway_deployment" "main" {
   triggers = {
     redeployment = sha1(jsonencode([
       aws_api_gateway_resource.lvl1,
-      aws_api_gateway_resource.lvl2,
-      aws_api_gateway_resource.lvl3,
-      aws_api_gateway_resource.lvl4,
+      aws_api_gateway_resource.webhooks_pagos,
+      aws_api_gateway_resource.app01_proxy,
+      aws_api_gateway_method.app01_proxy,
+      aws_api_gateway_integration.app01_proxy,
+      aws_api_gateway_method.app01_options,
+      aws_api_gateway_integration.app01_options,
       aws_api_gateway_method.routes,
       aws_api_gateway_integration.routes,
       aws_api_gateway_authorizer.clientes,
-      aws_api_gateway_authorizer.trabajadores
+      aws_api_gateway_authorizer.trabajadores,
+      aws_api_gateway_vpc_link.app_01
     ]))
   }
 
@@ -217,6 +308,10 @@ resource "aws_api_gateway_deployment" "main" {
   }
 
   depends_on = [
+    aws_api_gateway_method.app01_proxy,
+    aws_api_gateway_integration.app01_proxy,
+    aws_api_gateway_method.app01_options,
+    aws_api_gateway_integration.app01_options,
     aws_api_gateway_method.routes,
     aws_api_gateway_integration.routes
   ]
