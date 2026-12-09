@@ -1,8 +1,12 @@
 name: deploy
 
 on:
-  push:
-    branches: [development]
+  workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: Confirmar despliegue en staging
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -10,6 +14,7 @@ permissions:
 
 jobs:
   apply:
+    if: github.ref == 'refs/heads/development' && inputs.confirm_deploy
     runs-on: ubuntu-latest
     environment: dev
     steps:
