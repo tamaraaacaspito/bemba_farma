@@ -237,6 +237,10 @@ resource "aws_api_gateway_method" "app01_options" {
   resource_id   = aws_api_gateway_resource.app01_proxy[each.key].id
   http_method   = "OPTIONS"
   authorization = "NONE"
+
+  request_parameters = {
+    "method.request.path.proxy" = true
+  }
 }
 
 resource "aws_api_gateway_integration" "app01_options" {

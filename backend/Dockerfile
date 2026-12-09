@@ -1,17 +1,24 @@
-FROM node:20-alpine AS build
+FROM node:20-alpine AS deps
 
-# Crear directorio de la app
 WORKDIR /app
 
-# Instalar dependencias primero (para aprovechar la caché de Docker)
 COPY package*.json ./
-RUN npm install --production
+RUN npm ci --omit=dev
 
-# Copiar el resto del código
+FROM node:20-alpine AS runtime
+
+ENV NODE_ENV=production \
+    PORT=8080
+
+WORKDIR /app
+
+COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Exponer el puerto
-EXPOSE 3000
+RUN mkdir -p /app/uploads && chown -R node:node /app
 
-# Comando para arrancar
-CMD ["npm", "start"]
+USER node
+
+EXPOSE 8080
+
+CMD ["node", "server.js"]

@@ -107,9 +107,19 @@ resource "aws_kms_alias" "main" {
 # Clave dedicada a Cognito MRR. La clave anterior sigue protegiendo sus datos.
 data "aws_iam_policy_document" "cognito_mrk" {
   statement {
-    sid       = "AccountAdministration"
-    effect    = "Allow"
-    actions   = ["kms:*"]
+    sid    = "AccountAdministration"
+    effect = "Allow"
+    actions = [
+      "kms:CreateAlias", "kms:DeleteAlias", "kms:UpdateAlias",
+      "kms:DescribeKey", "kms:EnableKey", "kms:DisableKey",
+      "kms:EnableKeyRotation", "kms:DisableKeyRotation", "kms:GetKeyRotationStatus",
+      "kms:GetKeyPolicy", "kms:PutKeyPolicy", "kms:ListKeyPolicies",
+      "kms:UpdateKeyDescription", "kms:TagResource", "kms:UntagResource",
+      "kms:ListResourceTags", "kms:ScheduleKeyDeletion", "kms:CancelKeyDeletion",
+      "kms:ReplicateKey", "kms:UpdatePrimaryRegion",
+      "kms:CreateGrant", "kms:ListGrants", "kms:RevokeGrant"
+    ]
+    # En una key policy, * representa únicamente la clave asociada a la política.
     resources = ["*"]
     principals {
       type        = "AWS"
@@ -618,6 +628,33 @@ resource "aws_wafv2_web_acl_association" "cognito" {
   for_each     = aws_wafv2_web_acl.cognito
   resource_arn = each.key == "clientes" ? aws_cognito_user_pool.clientes.arn : aws_cognito_user_pool.trabajadores.arn
   web_acl_arn  = each.value.arn
+}
+
+resource "aws_cloudwatch_log_group" "waf_cognito" {
+  for_each          = aws_wafv2_web_acl.cognito
+  name              = "aws-waf-logs-${local.name}-cognito-${each.key}"
+  retention_in_days = var.log_retention_days
+  kms_key_id        = aws_kms_key.main.arn
+
+  tags = { Name = "aws-waf-logs-${local.name}-cognito-${each.key}" }
+}
+
+resource "aws_wafv2_web_acl_logging_configuration" "cognito" {
+  for_each                = aws_wafv2_web_acl.cognito
+  resource_arn            = each.value.arn
+  log_destination_configs = [aws_cloudwatch_log_group.waf_cognito[each.key].arn]
+
+  redacted_fields {
+    single_header {
+      name = "authorization"
+    }
+  }
+
+  redacted_fields {
+    single_header {
+      name = "cookie"
+    }
+  }
 }
 
 variable "waf_rate_limit" {

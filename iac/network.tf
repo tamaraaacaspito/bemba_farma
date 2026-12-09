@@ -450,6 +450,16 @@ resource "aws_security_group_rule" "vpc_link_to_alb" {
   source_security_group_id = aws_security_group.alb.id
 }
 
+resource "aws_security_group_rule" "vpc_link_ingress_from_vpc" {
+  type              = "ingress"
+  security_group_id = aws_security_group.vpc_link.id
+  description       = "Entrada HTTP desde ENIs del VPC Link"
+  from_port         = 80
+  to_port           = 80
+  protocol          = "tcp"
+  cidr_blocks       = [var.vpc_cidr]
+}
+
 resource "aws_security_group_rule" "alb_ingress_vpc_link" {
   type                     = "ingress"
   security_group_id        = aws_security_group.alb.id
@@ -602,6 +612,8 @@ data "aws_iam_policy_document" "vpce_s3" {
       "${aws_s3_bucket.docs.arn}/comprobantes/*",
       "${aws_s3_bucket.docs.arn}/guias/*",
       "${aws_s3_bucket.docs.arn}/reportes/*",
+      "${aws_s3_bucket.docs.arn}/fichas/*",
+      "${aws_s3_bucket.docs.arn}/cotizaciones/*",
       "${aws_s3_bucket.docs.arn}/docs/clientes/*",
       "${aws_s3_bucket.docs.arn}/docs/gestion/*",
       "${aws_s3_bucket.docs.arn}/evidencias/*"
