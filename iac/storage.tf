@@ -112,6 +112,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "web_ecommerce" {
     status = "Enabled"
     filter {}
     abort_incomplete_multipart_upload { days_after_initiation = 7 }
+    noncurrent_version_expiration { noncurrent_days = 30 }
   }
 }
 
@@ -160,6 +161,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "web_interno" {
     status = "Enabled"
     filter {}
     abort_incomplete_multipart_upload { days_after_initiation = 7 }
+    noncurrent_version_expiration { noncurrent_days = 30 }
   }
 }
 
@@ -170,6 +172,10 @@ resource "aws_s3_bucket" "docs" {
   bucket        = "${local.name}-docs-${local.account_id}"
   force_destroy = !var.enable_deletion_protection
   tags          = merge(local.common_bucket_tags, { Name = "${local.name}-docs" })
+
+  # Habilita Legal Hold. Sin retención por defecto. Cambiar el valor en un
+  # bucket ya creado lo reemplaza: decidirlo antes del primer despliegue.
+  object_lock_enabled = var.enable_object_lock
 }
 
 resource "aws_s3_bucket_public_access_block" "docs" {
@@ -201,6 +207,18 @@ resource "aws_s3_bucket_logging" "docs" {
   target_prefix = "docs/"
 }
 
+locals {
+  docs_glacier_ir_prefixes = ["comprobantes/", "guias/", "evidencias/", "cotizaciones/", "reportes/"]
+
+  # Días de retención. comprobantes/ y guias/ no tienen borrado automático
+  # (plazo legal y prescripción tributaria).
+  docs_retention_days = {
+    "evidencias/"   = 365
+    "reportes/"     = 365
+    "cotizaciones/" = 730
+  }
+}
+
 resource "aws_s3_bucket_lifecycle_configuration" "docs" {
   bucket     = aws_s3_bucket.docs.id
   depends_on = [aws_s3_bucket_versioning.docs]
@@ -212,20 +230,310 @@ resource "aws_s3_bucket_lifecycle_configuration" "docs" {
     abort_incomplete_multipart_upload { days_after_initiation = 7 }
   }
 
-  # Comprobantes fiscales — retención larga (conservación regulatoria)
-  rule {
-    id     = "comprobantes-transition"
-    status = "Enabled"
-    filter { prefix = "comprobantes/" }
-    transition {
-      days          = 90
-      storage_class = "STANDARD_IA"
-    }
-    transition {
-      days          = 365
-      storage_class = "GLACIER"
+  # Descarga inmediata: a los 30 días pasan a Glacier Instant Retrieval solo los
+  # objetos mayores a 128 KB (AWS factura ese mínimo por objeto).
+  dynamic "rule" {
+    for_each = toset(local.docs_glacier_ir_prefixes)
+    content {
+      id     = "${trimsuffix(rule.value, "/")}-glacier-ir"
+      status = "Enabled"
+      filter {
+        and {
+          prefix                   = rule.value
+          object_size_greater_than = 131072
+        }
+      }
+      transition {
+        days          = 30
+        storage_class = "GLACIER_IR"
+      }
     }
   }
+
+  # Regla aparte y sin filtro de tamaño para que también expiren los pequeños.
+  dynamic "rule" {
+    for_each = local.docs_retention_days
+    content {
+      id     = "${trimsuffix(rule.key, "/")}-retencion"
+      status = "Enabled"
+      filter {
+        prefix = rule.key
+      }
+      expiration {
+        days = rule.value
+      }
+      noncurrent_version_expiration {
+        noncurrent_days = 30
+      }
+    }
+  }
+}
+
+# ─── COPIA DE DOCUMENTOS A us-west-2 (S3 CRR selectivo) ──────────────────────
+# Solo con var.enable_dr_replicas = true. reportes/ no se replica (regenerable).
+
+locals {
+  docs_replicated_prefixes = ["comprobantes/", "guias/", "evidencias/"]
+}
+
+resource "aws_s3_bucket" "docs_dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  bucket              = "${local.name}-docs-dr-${local.account_id}"
+  force_destroy       = !var.enable_deletion_protection
+  object_lock_enabled = var.enable_object_lock
+  tags                = merge(local.common_bucket_tags, { Name = "${local.name}-docs-dr" })
+}
+
+resource "aws_s3_bucket_public_access_block" "docs_dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  bucket                  = aws_s3_bucket.docs_dr[0].id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "docs_dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  bucket = aws_s3_bucket.docs_dr[0].id
+  rule {
+    apply_server_side_encryption_by_default {
+      kms_master_key_id = aws_kms_key.dr[0].arn
+      sse_algorithm     = "aws:kms"
+    }
+  }
+}
+
+resource "aws_s3_bucket_versioning" "docs_dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  bucket = aws_s3_bucket.docs_dr[0].id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+# Cada región aplica su propio ciclo de vida.
+resource "aws_s3_bucket_lifecycle_configuration" "docs_dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  bucket     = aws_s3_bucket.docs_dr[0].id
+  depends_on = [aws_s3_bucket_versioning.docs_dr]
+
+  dynamic "rule" {
+    for_each = toset(local.docs_replicated_prefixes)
+    content {
+      id     = "${trimsuffix(rule.value, "/")}-glacier-ir"
+      status = "Enabled"
+      filter {
+        and {
+          prefix                   = rule.value
+          object_size_greater_than = 131072
+        }
+      }
+      transition {
+        days          = 30
+        storage_class = "GLACIER_IR"
+      }
+    }
+  }
+
+  dynamic "rule" {
+    for_each = { for prefix, days in local.docs_retention_days : prefix => days if contains(local.docs_replicated_prefixes, prefix) }
+    content {
+      id     = "${trimsuffix(rule.key, "/")}-retencion"
+      status = "Enabled"
+      filter {
+        prefix = rule.key
+      }
+      expiration {
+        days = rule.value
+      }
+      noncurrent_version_expiration {
+        noncurrent_days = 30
+      }
+    }
+  }
+}
+
+data "aws_iam_policy_document" "docs_dr_bucket" {
+  count = var.enable_dr_replicas ? 1 : 0
+
+  statement {
+    sid     = "DenyNonTLS"
+    effect  = "Deny"
+    actions = ["s3:*"]
+    resources = [
+      aws_s3_bucket.docs_dr[0].arn,
+      "${aws_s3_bucket.docs_dr[0].arn}/*"
+    ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "docs_dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  bucket = aws_s3_bucket.docs_dr[0].id
+  policy = data.aws_iam_policy_document.docs_dr_bucket[0].json
+}
+
+data "aws_iam_policy_document" "s3_replication_assume" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["s3.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "s3_replication" {
+  count = var.enable_dr_replicas ? 1 : 0
+
+  name               = "${local.name}-s3-replication"
+  assume_role_policy = data.aws_iam_policy_document.s3_replication_assume.json
+}
+
+data "aws_iam_policy_document" "s3_replication" {
+  count = var.enable_dr_replicas ? 1 : 0
+
+  statement {
+    sid       = "ReadSourceBucket"
+    effect    = "Allow"
+    actions   = ["s3:GetReplicationConfiguration", "s3:ListBucket"]
+    resources = [aws_s3_bucket.docs.arn]
+  }
+
+  statement {
+    sid    = "ReadSourceObjects"
+    effect = "Allow"
+    actions = [
+      "s3:GetObjectVersionForReplication",
+      "s3:GetObjectVersionAcl",
+      "s3:GetObjectVersionTagging",
+      "s3:GetObjectRetention",
+      "s3:GetObjectLegalHold"
+    ]
+    resources = [for prefix in local.docs_replicated_prefixes : "${aws_s3_bucket.docs.arn}/${prefix}*"]
+  }
+
+  statement {
+    sid       = "WriteReplica"
+    effect    = "Allow"
+    actions   = ["s3:ReplicateObject", "s3:ReplicateDelete", "s3:ReplicateTags"]
+    resources = [for prefix in local.docs_replicated_prefixes : "${aws_s3_bucket.docs_dr[0].arn}/${prefix}*"]
+  }
+
+  statement {
+    sid       = "EncryptReplica"
+    effect    = "Allow"
+    actions   = ["kms:Encrypt", "kms:GenerateDataKey*"]
+    resources = [aws_kms_key.dr[0].arn]
+  }
+}
+
+resource "aws_iam_role_policy" "s3_replication" {
+  count = var.enable_dr_replicas ? 1 : 0
+
+  name   = "${local.name}-s3-replication"
+  role   = aws_iam_role.s3_replication[0].id
+  policy = data.aws_iam_policy_document.s3_replication[0].json
+}
+
+# La política de aws_kms_key.main no delega Decrypt: se concede por grant.
+resource "aws_kms_grant" "s3_replication_main_key" {
+  count = var.enable_dr_replicas ? 1 : 0
+
+  name              = "${local.name}-s3-replication"
+  key_id            = aws_kms_key.main.arn
+  grantee_principal = aws_iam_role.s3_replication[0].arn
+  operations        = ["Decrypt", "DescribeKey"]
+}
+
+resource "aws_s3_bucket_replication_configuration" "docs" {
+  count = var.enable_dr_replicas ? 1 : 0
+
+  bucket = aws_s3_bucket.docs.id
+  role   = aws_iam_role.s3_replication[0].arn
+
+  dynamic "rule" {
+    for_each = { for index, prefix in local.docs_replicated_prefixes : prefix => index }
+    content {
+      id       = "${trimsuffix(rule.key, "/")}-crr"
+      priority = rule.value
+      status   = "Enabled"
+
+      filter {
+        prefix = rule.key
+      }
+
+      delete_marker_replication {
+        status = "Disabled"
+      }
+
+      source_selection_criteria {
+        sse_kms_encrypted_objects {
+          status = "Enabled"
+        }
+      }
+
+      destination {
+        bucket = aws_s3_bucket.docs_dr[0].arn
+
+        encryption_configuration {
+          replica_kms_key_id = aws_kms_key.dr[0].arn
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    aws_s3_bucket_versioning.docs,
+    aws_s3_bucket_versioning.docs_dr,
+    aws_iam_role_policy.s3_replication,
+    aws_kms_grant.s3_replication_main_key,
+  ]
+}
+
+# ─── SES — remitente de correo (solo si se define ses_sender_email) ──────────
+# AWS envía un correo de verificación a esa dirección.
+
+variable "ses_sender_email" {
+  description = "Direccion remitente a verificar en SES. Vacio = no se crea."
+  type        = string
+  default     = ""
+}
+
+resource "aws_ses_email_identity" "sender" {
+  count = var.ses_sender_email != "" ? 1 : 0
+
+  email = var.ses_sender_email
+}
+
+resource "aws_ses_email_identity" "sender_dr" {
+  count    = var.enable_dr_replicas && var.ses_sender_email != "" ? 1 : 0
+  provider = aws.dr
+
+  email = var.ses_sender_email
 }
 
 # Política de bucket docs — solo acceso desde OAC de CloudFront y roles Lambda autorizados
@@ -257,9 +565,9 @@ data "aws_iam_policy_document" "docs_bucket" {
 
   # CloudFront OAC puede leer
   statement {
-    sid     = "AllowCloudFrontOAC"
-    effect  = "Allow"
-    actions = ["s3:GetObject"]
+    sid       = "AllowCloudFrontOAC"
+    effect    = "Allow"
+    actions   = ["s3:GetObject"]
     resources = ["${aws_s3_bucket.docs.arn}/*"]
     principals {
       type        = "Service"
@@ -277,16 +585,16 @@ data "aws_iam_policy_document" "docs_bucket" {
 
 resource "aws_sqs_queue" "comprobantes_dlq" {
   name                      = "${local.name}-q-comprobantes-dlq"
-  message_retention_seconds = 1209600   # 14 días
+  message_retention_seconds = 1209600 # 14 días
   kms_master_key_id         = aws_kms_key.main.arn
   tags                      = { Name = "${local.name}-q-comprobantes-dlq" }
 }
 
 resource "aws_sqs_queue" "comprobantes" {
   name                       = "${local.name}-q-comprobantes"
-  visibility_timeout_seconds = 300      # ≥ 6 × timeout L19 (D13)
-  message_retention_seconds  = 345600   # 4 días
-  receive_wait_time_seconds  = 20       # Long polling (CKV_AWS_168)
+  visibility_timeout_seconds = 300    # ≥ 6 × timeout L19 (D13)
+  message_retention_seconds  = 345600 # 4 días
+  receive_wait_time_seconds  = 20     # Long polling (CKV_AWS_168)
   kms_master_key_id          = aws_kms_key.main.arn
 
   redrive_policy = jsonencode({
@@ -309,15 +617,15 @@ resource "aws_sqs_queue_redrive_allow_policy" "comprobantes_dlq" {
 
 resource "aws_sqs_queue" "notificaciones_dlq" {
   name                      = "${local.name}-q-notificaciones-dlq"
-  message_retention_seconds = 1209600   # 14 días
+  message_retention_seconds = 1209600 # 14 días
   kms_master_key_id         = aws_kms_key.main.arn
   tags                      = { Name = "${local.name}-q-notificaciones-dlq" }
 }
 
 resource "aws_sqs_queue" "notificaciones" {
   name                       = "${local.name}-q-notificaciones"
-  visibility_timeout_seconds = 335      # ≥ 6 × timeout L20 + ventana 5s (D13)
-  message_retention_seconds  = 345600   # 4 días
+  visibility_timeout_seconds = 335    # ≥ 6 × timeout L20 + ventana 5s (D13)
+  message_retention_seconds  = 345600 # 4 días
   receive_wait_time_seconds  = 20
   kms_master_key_id          = aws_kms_key.main.arn
 
@@ -340,9 +648,9 @@ resource "aws_sqs_queue_redrive_allow_policy" "notificaciones_dlq" {
 # Política SQS — solo L22 puede enviar a q-comprobantes y q-notificaciones
 data "aws_iam_policy_document" "sqs_comprobantes_policy" {
   statement {
-    sid     = "DenyNonTLS"
-    effect  = "Deny"
-    actions = ["sqs:*"]
+    sid       = "DenyNonTLS"
+    effect    = "Deny"
+    actions   = ["sqs:*"]
     resources = [aws_sqs_queue.comprobantes.arn]
     principals {
       type        = "*"
@@ -363,9 +671,9 @@ resource "aws_sqs_queue_policy" "comprobantes" {
 
 data "aws_iam_policy_document" "sqs_notificaciones_policy" {
   statement {
-    sid     = "DenyNonTLS"
-    effect  = "Deny"
-    actions = ["sqs:*"]
+    sid       = "DenyNonTLS"
+    effect    = "Deny"
+    actions   = ["sqs:*"]
     resources = [aws_sqs_queue.notificaciones.arn]
     principals {
       type        = "*"
