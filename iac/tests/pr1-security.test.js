@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const cdn = fs.readFileSync(path.join(root, 'cdn.tf'), 'utf8');
 const security = fs.readFileSync(path.join(root, 'security.tf'), 'utf8');
+const network = fs.readFileSync(path.join(root, 'network.tf'), 'utf8');
 const provider = fs.readFileSync(path.join(root, 'provider.tf'), 'utf8');
 const behaviors = cdn.split('  ordered_cache_behavior {').slice(1);
 const behavior = name => behaviors.find(block => block.includes(`path_pattern           = "${name}"`));
@@ -62,4 +63,45 @@ test('Cognito KMS policies scope pool ARNs to both selected regions', () => {
   assert.doesNotMatch(security, /arn:aws:cognito-idp:\*:/);
   assert.match(security, /arn:aws:cognito-idp:us-east-1:/);
   assert.match(security, /arn:aws:cognito-idp:us-west-2:/);
+});
+
+test('S3 endpoint allows APP-01 document prefixes without a bucket-wide grant', () => {
+  const policy = network.split('data "aws_iam_policy_document" "vpce_s3"')[1].split('data "aws_iam_policy_document" "vpce_sqs"')[0];
+  for (const prefix of ['fichas', 'cotizaciones', 'evidencias', 'reportes', 'comprobantes', 'guias']) {
+    assert.ok(policy.includes('${aws_s3_bucket.docs.arn}/' + prefix + '/*'), prefix);
+  }
+  assert.doesNotMatch(policy, /\$\{aws_s3_bucket\.docs\.arn\}\/\*/);
+  assert.match(policy, /aws:PrincipalAccount/);
+});
+
+test('Cognito web ACLs each deliver encrypted logs with sensitive headers redacted', () => {
+  const group = security.split('resource "aws_cloudwatch_log_group" "waf_cognito"')[1]?.split('\n}')[0];
+  const logging = security.split('resource "aws_wafv2_web_acl_logging_configuration" "cognito"')[1]?.split('\n}')[0];
+  assert.ok(group, 'Missing Cognito WAF log groups');
+  assert.ok(logging, 'Missing Cognito WAF logging configurations');
+  assert.match(group, /for_each\s*=\s*aws_wafv2_web_acl\.cognito/);
+  assert.match(group, /name\s*=\s*"aws-waf-logs-\$\{local\.name\}-cognito-\$\{each\.key\}"/);
+  assert.match(group, /kms_key_id\s*=\s*aws_kms_key\.main\.arn/);
+  assert.match(logging, /for_each\s*=\s*aws_wafv2_web_acl\.cognito/);
+  assert.match(logging, /resource_arn\s*=\s*each\.value\.arn/);
+  assert.match(logging, /aws_cloudwatch_log_group\.waf_cognito\[each\.key\]\.arn/);
+  for (const header of ['authorization', 'cookie']) assert.ok(logging.includes('"' + header + '"'), header);
+});
+
+test('Cognito KMS key administration has no unrestricted action wildcard', () => {
+  const policy = security.split('data "aws_iam_policy_document" "cognito_mrk"')[1].split('resource "aws_kms_key" "cognito"')[0];
+  const admin = policy.split(/sid\s*=\s*"AccountAdministration"/)[1].split('\n  }')[0];
+  assert.doesNotMatch(admin, /"kms:\*"/);
+  assert.match(admin, /"kms:PutKeyPolicy"/);
+  assert.match(admin, /"kms:ReplicateKey"/);
+  assert.match(admin, /"kms:CreateGrant"/);
+  assert.match(admin, /resources\s*=\s*\["\*"\]/);
+});
+
+test('VPC Link reaches the internal ALB on port 80 through security-group references', () => {
+  const ingress = network.split('resource "aws_security_group_rule" "alb_ingress_vpc_link"')[1].split('\n}')[0];
+  assert.match(ingress, /from_port\s*=\s*80/);
+  assert.match(ingress, /to_port\s*=\s*80/);
+  assert.match(ingress, /source_security_group_id\s*=\s*aws_security_group\.vpc_link\.id/);
+  assert.doesNotMatch(ingress, /cidr_blocks/);
 });

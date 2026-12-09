@@ -602,6 +602,8 @@ data "aws_iam_policy_document" "vpce_s3" {
       "${aws_s3_bucket.docs.arn}/comprobantes/*",
       "${aws_s3_bucket.docs.arn}/guias/*",
       "${aws_s3_bucket.docs.arn}/reportes/*",
+      "${aws_s3_bucket.docs.arn}/fichas/*",
+      "${aws_s3_bucket.docs.arn}/cotizaciones/*",
       "${aws_s3_bucket.docs.arn}/docs/clientes/*",
       "${aws_s3_bucket.docs.arn}/docs/gestion/*",
       "${aws_s3_bucket.docs.arn}/evidencias/*"
