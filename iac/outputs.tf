@@ -63,17 +63,17 @@ output "redis_primary_endpoint" {
 }
 
 output "sqs_comprobantes_url" {
-  description = "URL de la cola SQS q-comprobantes (L19)"
+  description = "URL de la cola SQS q-comprobantes (L03)"
   value       = aws_sqs_queue.comprobantes.url
 }
 
 output "sqs_notificaciones_url" {
-  description = "URL de la cola SQS q-notificaciones (L20)"
+  description = "URL de la cola SQS q-notificaciones (L04)"
   value       = aws_sqs_queue.notificaciones.url
 }
 
 output "dynamodb_l20_table_name" {
-  description = "Nombre de la tabla DynamoDB para idempotencia de L20"
+  description = "Nombre de la tabla DynamoDB para idempotencia de L04"
   value       = aws_dynamodb_table.l20_idempotencia.name
 }
 
