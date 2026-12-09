@@ -21,16 +21,21 @@ app.use(helmet({
     crossOriginEmbedderPolicy: false
 }));
 
+const cloudfrontOrigin = process.env.CLOUDFRONT_DOMAIN
+    ? `https://${process.env.CLOUDFRONT_DOMAIN}`
+    : null;
+
 const allowedOrigins = [
     process.env.FRONTEND_URL || 'http://localhost:5173',
     process.env.INSTITUCIONAL_URL || 'http://localhost:5174',
+    cloudfrontOrigin,
     'http://localhost:5173',
     'http://localhost:5174',
     'http://localhost:8080',
     'http://192.168.18.65:5173',
     'http://181.64.105.30:5173',
     'http://10.81.13.251:5173'
-];
+].filter(Boolean);
 
 app.use(cors({
     origin: (origin, callback) => {
@@ -84,19 +89,11 @@ async function iniciar() {
         await sincronizarModelos();
 
         app.listen(PORT, '0.0.0.0', () => {
-            console.log('');
-            console.log('╔══════════════════════════════════════════════════╗');
-            console.log('║   🏥 Droguería EKA S.A.C. — APP-01 en línea     ║');
-            console.log('╠══════════════════════════════════════════════════╣');
-            console.log(`║  Puerto   : http://localhost:${PORT}               ║`);
-            console.log(`║  Entorno  : ${(process.env.NODE_ENV || 'development').padEnd(37)}║`);
-            console.log(`║  Docs     : http://localhost:${PORT}/docs           ║`);
-            console.log(`║  Health   : http://localhost:${PORT}/health         ║`);
-            console.log('╚══════════════════════════════════════════════════╝');
-            console.log('');
+            console.log(`BembaFarma APP-01 escuchando en :${PORT} (${process.env.NODE_ENV || 'development'})`);
+            console.log(`Health: http://localhost:${PORT}/health`);
         });
     } catch (error) {
-        console.error('❌ Error fatal al iniciar el servidor:', error);
+        console.error('Error fatal al iniciar el servidor:', error);
         process.exit(1);
     }
 }
