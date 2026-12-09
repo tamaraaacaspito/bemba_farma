@@ -101,16 +101,16 @@ resource "aws_db_instance" "main" {
   allocated_storage     = 20
   max_allocated_storage = 100
   storage_type          = "gp3"
-  storage_encrypted     = true          # Checkov CKV_AWS_17
+  storage_encrypted     = true # Checkov CKV_AWS_17
   kms_key_id            = aws_kms_key.main.arn
 
   # Red
   db_subnet_group_name   = aws_db_subnet_group.main.name
   vpc_security_group_ids = [aws_security_group.rds.id]
-  publicly_accessible    = false        # Checkov CKV_AWS_17
+  publicly_accessible    = false # Checkov CKV_AWS_17
 
   # Backups
-  backup_retention_period = 30          # PITR 30 días (D11)
+  backup_retention_period = 30 # PITR 30 días (D11)
   backup_window           = "08:00-09:00"
   maintenance_window      = "sun:04:00-sun:05:00"
   copy_tags_to_snapshot   = true
@@ -125,18 +125,127 @@ resource "aws_db_instance" "main" {
   enabled_cloudwatch_logs_exports = ["postgresql", "upgrade"] # Checkov CKV_AWS_129
 
   # Actualizaciones automáticas de versiones menores
-  auto_minor_version_upgrade = true     # Checkov CKV_AWS_226
+  auto_minor_version_upgrade = true # Checkov CKV_AWS_226
 
   # Performance Insights
-  performance_insights_enabled          = true  # Checkov CKV_AWS_354
+  performance_insights_enabled          = true # Checkov CKV_AWS_354
   performance_insights_kms_key_id       = aws_kms_key.main.arn
   performance_insights_retention_period = 7
 
   # Enhanced Monitoring
-  monitoring_interval = 60             # Checkov CKV_AWS_118
+  monitoring_interval = 60 # Checkov CKV_AWS_118
   monitoring_role_arn = aws_iam_role.rds_monitoring.arn
 
   tags = { Name = "${local.name}-postgres" }
+}
+
+# ─── DR us-west-2 (solo con var.enable_dr_replicas = true) ───────────────────
+# Llave KMS de la región DR (réplica RDS, copia S3 y alertas SNS).
+
+data "aws_iam_policy_document" "dr_kms" {
+  statement {
+    sid       = "AccountAdministration"
+    effect    = "Allow"
+    actions   = ["kms:*"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${local.account_id}:root"]
+    }
+  }
+
+  statement {
+    sid       = "CloudWatchAlarmsToSns"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey*"]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudwatch.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_kms_key" "dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  description             = "${local.name} DR us-west-2"
+  deletion_window_in_days = 7
+  enable_key_rotation     = true
+  policy                  = data.aws_iam_policy_document.dr_kms.json
+  tags                    = { Name = "${local.name}-kms-dr" }
+}
+
+# Red privada mínima para la réplica (sin Internet ni reglas de entrada).
+resource "aws_vpc" "dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  cidr_block           = "10.30.0.0/16"
+  enable_dns_support   = true
+  enable_dns_hostnames = true
+  tags                 = { Name = "${local.name}-vpc-dr" }
+}
+
+resource "aws_default_security_group" "dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  vpc_id = aws_vpc.dr[0].id
+  tags   = { Name = "${local.name}-sg-default-dr" }
+}
+
+resource "aws_subnet" "dr_data" {
+  count    = var.enable_dr_replicas ? 2 : 0
+  provider = aws.dr
+
+  vpc_id            = aws_vpc.dr[0].id
+  cidr_block        = cidrsubnet(aws_vpc.dr[0].cidr_block, 8, count.index)
+  availability_zone = ["us-west-2a", "us-west-2b"][count.index]
+  tags              = { Name = "${local.name}-data-dr-${count.index + 1}" }
+}
+
+resource "aws_db_subnet_group" "dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  name        = "${local.name}-db-subnet-group-dr"
+  description = "Subredes de la replica PostgreSQL en us-west-2"
+  subnet_ids  = aws_subnet.dr_data[*].id
+}
+
+resource "aws_security_group" "rds_dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  name        = "${local.name}-rds-dr-sg"
+  description = "Replica PostgreSQL DR sin reglas de entrada"
+  vpc_id      = aws_vpc.dr[0].id
+  tags        = { Name = "${local.name}-rds-dr-sg" }
+}
+
+resource "aws_db_instance" "dr_replica" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  identifier          = "${local.name}-postgres-dr"
+  replicate_source_db = aws_db_instance.main.arn
+  instance_class      = var.db_instance_class
+
+  storage_encrypted = true
+  kms_key_id        = aws_kms_key.dr[0].arn
+
+  db_subnet_group_name   = aws_db_subnet_group.dr[0].name
+  vpc_security_group_ids = [aws_security_group.rds_dr[0].id]
+  publicly_accessible    = false
+
+  auto_minor_version_upgrade = true
+  copy_tags_to_snapshot      = true
+  deletion_protection        = var.enable_deletion_protection
+  skip_final_snapshot        = true
+
+  tags = { Name = "${local.name}-postgres-dr" }
 }
 
 # CloudWatch Log Group para logs de PostgreSQL
@@ -226,16 +335,16 @@ resource "aws_db_proxy" "main" {
   debug_logging          = false
   engine_family          = "POSTGRESQL"
   idle_client_timeout    = 1800
-  require_tls            = true          # Checkov CKV_AWS_339
+  require_tls            = true # Checkov CKV_AWS_339
   role_arn               = aws_iam_role.rds_proxy.arn
   vpc_security_group_ids = [aws_security_group.rds_proxy.id]
   vpc_subnet_ids         = [aws_subnet.data_a.id, aws_subnet.data_b.id]
 
   auth {
-    auth_scheme               = "SECRETS"
-    description               = "Credenciales maestras para Proxy→Engine"
-    iam_auth                  = "REQUIRED"   # IAM auth obligatorio (D02)
-    secret_arn                = aws_secretsmanager_secret.db_master.arn
+    auth_scheme = "SECRETS"
+    description = "Credenciales maestras para Proxy→Engine"
+    iam_auth    = "REQUIRED" # IAM auth obligatorio (D02)
+    secret_arn  = aws_secretsmanager_secret.db_master.arn
   }
 
   tags = { Name = "${local.name}-rds-proxy" }
@@ -273,16 +382,16 @@ resource "aws_elasticache_replication_group" "main" {
   replication_group_id = "${local.name}-redis"
   description          = "BembaFarma Redis — caché de catálogo, carrito, reservas y stock"
 
-  node_type            = var.redis_node_type
-  num_cache_clusters   = 2              # Primario + réplica (Multi-AZ)
-  automatic_failover_enabled = true     # Checkov CKV_AWS_29 (ElastiCache)
-  multi_az_enabled     = true
+  node_type                  = var.redis_node_type
+  num_cache_clusters         = 2    # Primario + réplica (Multi-AZ)
+  automatic_failover_enabled = true # Checkov CKV_AWS_29 (ElastiCache)
+  multi_az_enabled           = true
 
   # TLS en tránsito y en reposo
-  at_rest_encryption_enabled  = true    # Checkov CKV_AWS_29
-  transit_encryption_enabled  = true    # Checkov CKV_AWS_28
-  transit_encryption_mode     = "required"
-  kms_key_id                  = aws_kms_key.main.arn
+  at_rest_encryption_enabled = true # Checkov CKV_AWS_29
+  transit_encryption_enabled = true # Checkov CKV_AWS_28
+  transit_encryption_mode    = "required"
+  kms_key_id                 = aws_kms_key.main.arn
 
   # Red
   subnet_group_name  = aws_elasticache_subnet_group.main.name
@@ -308,7 +417,96 @@ resource "aws_elasticache_replication_group" "main" {
 
   apply_immediately = false
 
+  # RBAC
+  user_group_ids = [aws_elasticache_user_group.main.user_group_id]
+
   tags = { Name = "${local.name}-redis" }
+}
+
+# ─── REDIS RBAC (autenticación IAM, sin contraseñas) ─────────────────────────
+# El grupo exige un usuario "default"; queda deshabilitado.
+
+resource "aws_elasticache_user" "default" {
+  user_id       = "${local.name}-redis-default"
+  user_name     = "default"
+  engine        = "redis"
+  access_string = "off -@all"
+
+  authentication_mode {
+    type = "no-password-required"
+  }
+}
+
+# Con autenticación IAM el user_id y el user_name deben ser iguales.
+resource "aws_elasticache_user" "app" {
+  user_id       = "${local.name}-app01"
+  user_name     = "${local.name}-app01"
+  engine        = "redis"
+  access_string = "on ~* +@all -@dangerous +info"
+
+  authentication_mode {
+    type = "iam"
+  }
+}
+
+# L01, L05 y L07 solo invalidan claves.
+resource "aws_elasticache_user" "lambda" {
+  user_id       = "${local.name}-lambda-cache"
+  user_name     = "${local.name}-lambda-cache"
+  engine        = "redis"
+  access_string = "on ~* -@all +@connection +del +unlink"
+
+  authentication_mode {
+    type = "iam"
+  }
+}
+
+resource "aws_elasticache_user_group" "main" {
+  engine        = "redis"
+  user_group_id = "${local.name}-redis-users"
+  user_ids = [
+    aws_elasticache_user.default.user_id,
+    aws_elasticache_user.app.user_id,
+    aws_elasticache_user.lambda.user_id,
+  ]
+}
+
+data "aws_iam_policy_document" "redis_connect_app" {
+  statement {
+    sid     = "RedisIamConnect"
+    effect  = "Allow"
+    actions = ["elasticache:Connect"]
+    resources = [
+      aws_elasticache_replication_group.main.arn,
+      aws_elasticache_user.app.arn,
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "redis_connect_app" {
+  name   = "${local.name}-redis-connect"
+  role   = aws_iam_role.app_01_task.id
+  policy = data.aws_iam_policy_document.redis_connect_app.json
+}
+
+data "aws_iam_policy_document" "redis_connect_lambda" {
+  statement {
+    sid     = "RedisIamConnect"
+    effect  = "Allow"
+    actions = ["elasticache:Connect"]
+    resources = [
+      aws_elasticache_replication_group.main.arn,
+      aws_elasticache_user.lambda.arn,
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "redis_connect_lambda" {
+  for_each = toset(["pagos", "jobs"])
+
+  name   = "${local.name}-redis-connect"
+  role   = aws_iam_role.lambda[each.key].id
+  policy = data.aws_iam_policy_document.redis_connect_lambda.json
 }
 
 resource "aws_cloudwatch_log_group" "redis_slow" {
@@ -347,12 +545,12 @@ resource "aws_dynamodb_table" "l20_idempotencia" {
   }
 
   point_in_time_recovery {
-    enabled = true                       # Checkov CKV_AWS_29
+    enabled = true # Checkov CKV_AWS_29
   }
 
   server_side_encryption {
-    enabled     = true                   # Checkov CKV_AWS_28
-    kms_key_arn = aws_kms_key.main.arn   # Checkov CKV_AWS_119
+    enabled     = true                 # Checkov CKV_AWS_28
+    kms_key_arn = aws_kms_key.main.arn # Checkov CKV_AWS_119
   }
 
   tags = { Name = "${local.name}-dynamodb-l20-idempotencia" }
