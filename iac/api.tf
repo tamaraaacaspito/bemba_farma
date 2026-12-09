@@ -80,11 +80,13 @@ resource "aws_api_gateway_authorizer" "trabajadores" {
 # AWS REST API v1 vpc_link requiere un NLB como target; el NLB reenvía TCP:80 al ALB interno.
 
 resource "aws_lb" "apigw_nlb" {
-  name                       = "${local.name}-apigw-nlb"
-  internal                   = true
-  load_balancer_type         = "network"
-  subnets                    = [aws_subnet.private_a.id, aws_subnet.private_b.id]
-  enable_deletion_protection = var.enable_deletion_protection
+  name                             = "${local.name}-apigw-nlb"
+  internal                         = true
+  load_balancer_type               = "network"
+  security_groups                  = [aws_security_group.vpc_link.id]
+  subnets                          = [aws_subnet.private_a.id, aws_subnet.private_b.id]
+  enable_cross_zone_load_balancing = true
+  enable_deletion_protection       = var.enable_deletion_protection
 
   tags = { Name = "${local.name}-apigw-nlb" }
 }
@@ -177,6 +179,8 @@ locals {
     }
   }
 
+  app01_options_routes = toset(["clientes", "gestion"])
+
   api_routes = {
     l01_post_webhook_pagos = {
       resource_id   = aws_api_gateway_resource.webhooks_pagos.id
@@ -224,6 +228,33 @@ resource "aws_api_gateway_integration" "app01_proxy" {
   }
 }
 
+# PREFLIGHT CORS → APP-01 (OPTIONS sin autorizador; el navegador no envía JWT)
+# Se reenvía al mismo HTTP_PROXY de APP-01, que responde las cabeceras CORS.
+
+resource "aws_api_gateway_method" "app01_options" {
+  for_each      = local.app01_options_routes
+  rest_api_id   = aws_api_gateway_rest_api.main.id
+  resource_id   = aws_api_gateway_resource.app01_proxy[each.key].id
+  http_method   = "OPTIONS"
+  authorization = "NONE"
+}
+
+resource "aws_api_gateway_integration" "app01_options" {
+  for_each                = local.app01_options_routes
+  rest_api_id             = aws_api_gateway_rest_api.main.id
+  resource_id             = aws_api_gateway_resource.app01_proxy[each.key].id
+  http_method             = aws_api_gateway_method.app01_options[each.key].http_method
+  integration_http_method = "OPTIONS"
+  type                    = "HTTP_PROXY"
+  connection_type         = "VPC_LINK"
+  connection_id           = aws_api_gateway_vpc_link.app_01.id
+  uri                     = "http://${aws_lb.apigw_nlb.dns_name}/${each.key}/{proxy}"
+
+  request_parameters = {
+    "integration.request.path.proxy" = "method.request.path.proxy"
+  }
+}
+
 # MÉTODOS E INTEGRACIONES AWS_PROXY → LAMBDA L01 (webhook pagos)
 
 resource "aws_api_gateway_method" "routes" {
@@ -258,6 +289,8 @@ resource "aws_api_gateway_deployment" "main" {
       aws_api_gateway_resource.app01_proxy,
       aws_api_gateway_method.app01_proxy,
       aws_api_gateway_integration.app01_proxy,
+      aws_api_gateway_method.app01_options,
+      aws_api_gateway_integration.app01_options,
       aws_api_gateway_method.routes,
       aws_api_gateway_integration.routes,
       aws_api_gateway_authorizer.clientes,
@@ -273,6 +306,8 @@ resource "aws_api_gateway_deployment" "main" {
   depends_on = [
     aws_api_gateway_method.app01_proxy,
     aws_api_gateway_integration.app01_proxy,
+    aws_api_gateway_method.app01_options,
+    aws_api_gateway_integration.app01_options,
     aws_api_gateway_method.routes,
     aws_api_gateway_integration.routes
   ]
