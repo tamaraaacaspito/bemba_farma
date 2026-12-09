@@ -9,6 +9,7 @@
 # ─── POOL 1: CLIENTES B2C / B2B (FinOps: LITE) ──────────────────────────────
 
 resource "aws_cognito_user_pool" "clientes" {
+  #checkov:skip=CKV_AWS_136:FinOps LITE/ESSENTIALS + control compensatorio con WAF Cognito
   name           = "${local.name}-pool-clientes"
   user_pool_tier = "LITE"
 
@@ -92,6 +93,7 @@ resource "aws_cognito_user_pool_client" "clientes_web" {
 # ─── POOL 2: TRABAJADORES INTERNOS (ESSENTIALS + MFA OBLIGATORIO) ────────────
 
 resource "aws_cognito_user_pool" "trabajadores" {
+  #checkov:skip=CKV_AWS_136:FinOps LITE/ESSENTIALS + control compensatorio con WAF Cognito
   name           = "${local.name}-pool-trabajadores"
   user_pool_tier = "ESSENTIALS"
 
