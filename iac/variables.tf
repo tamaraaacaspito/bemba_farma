@@ -79,8 +79,29 @@ variable "redis_node_type" {
 
 variable "lambda_reserved_concurrency" {
   description = "Concurrencia reservada por funcion Lambda (baja en dev para no exceder cuota de cuenta)"
-  type        = number
-  default     = 1
+  type        = map(number)
+  default = {
+    l01 = 1
+    l02 = 1
+    l03 = 1
+    l04 = 1
+    l05 = 1
+    l06 = 1
+    l07 = 1
+    l08 = 1
+  }
+
+  validation {
+    condition = toset(keys(var.lambda_reserved_concurrency)) == toset(["l01", "l02", "l03", "l04", "l05", "l06", "l07", "l08"]) && alltrue([
+      for value in values(var.lambda_reserved_concurrency) : value >= 1 && value == floor(value)
+    ])
+    error_message = "lambda_reserved_concurrency requiere l01-l08 con enteros mayores o iguales a 1."
+  }
+
+  validation {
+    condition     = sum([for id, value in var.lambda_reserved_concurrency : value if id != "l04"]) <= 100
+    error_message = "Las Lambdas con acceso SQL no pueden reservar mas de 100 ejecuciones en total."
+  }
 }
 
 variable "lambda_sizing" {

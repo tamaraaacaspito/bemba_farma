@@ -458,7 +458,7 @@ resource "aws_lambda_function" "l01" {
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 
-  reserved_concurrent_executions = var.lambda_reserved_concurrency
+  reserved_concurrent_executions = var.lambda_reserved_concurrency.l01
 
   vpc_config {
     subnet_ids         = local.lambda_subnet_ids
@@ -509,7 +509,7 @@ resource "aws_lambda_function" "l02" {
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 
-  reserved_concurrent_executions = var.lambda_reserved_concurrency
+  reserved_concurrent_executions = var.lambda_reserved_concurrency.l02
 
   vpc_config {
     subnet_ids         = local.lambda_subnet_ids
@@ -554,7 +554,7 @@ resource "aws_lambda_function" "l03" {
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 
-  reserved_concurrent_executions = var.lambda_reserved_concurrency
+  reserved_concurrent_executions = var.lambda_reserved_concurrency.l03
 
   vpc_config {
     subnet_ids         = local.lambda_subnet_ids
@@ -615,7 +615,7 @@ resource "aws_lambda_function" "l04" {
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 
-  reserved_concurrent_executions = var.lambda_reserved_concurrency
+  reserved_concurrent_executions = var.lambda_reserved_concurrency.l04
 
   # Sin vpc_config: no necesita SQL ni Redis (D04)
   #checkov:skip=CKV_AWS_117:L04 fuera de VPC por diseno; solo usa SQS, DynamoDB, SES y SNS
@@ -672,7 +672,7 @@ resource "aws_lambda_function" "l05" {
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 
-  reserved_concurrent_executions = var.lambda_reserved_concurrency
+  reserved_concurrent_executions = var.lambda_reserved_concurrency.l05
 
   vpc_config {
     subnet_ids         = local.lambda_subnet_ids
@@ -721,7 +721,7 @@ resource "aws_lambda_function" "l06" {
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 
-  reserved_concurrent_executions = var.lambda_reserved_concurrency
+  reserved_concurrent_executions = var.lambda_reserved_concurrency.l06
 
   vpc_config {
     subnet_ids         = local.lambda_subnet_ids
@@ -767,7 +767,7 @@ resource "aws_lambda_function" "l07" {
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 
-  reserved_concurrent_executions = var.lambda_reserved_concurrency
+  reserved_concurrent_executions = var.lambda_reserved_concurrency.l07
 
   vpc_config {
     subnet_ids         = local.lambda_subnet_ids
@@ -817,7 +817,7 @@ resource "aws_lambda_function" "l08" {
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 
-  reserved_concurrent_executions = var.lambda_reserved_concurrency
+  reserved_concurrent_executions = var.lambda_reserved_concurrency.l08
 
   vpc_config {
     subnet_ids         = local.lambda_subnet_ids

@@ -20,3 +20,14 @@ lambda_sizing = {
   l07 = { memory_size = 1024, timeout = 45 }
   l08 = { memory_size = 1024, timeout = 120 }
 }
+
+lambda_reserved_concurrency = {
+  l01 = 35
+  l02 = 5
+  l03 = 15
+  l04 = 30
+  l05 = 10
+  l06 = 10
+  l07 = 15
+  l08 = 10
+}
