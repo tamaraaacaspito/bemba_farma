@@ -1,0 +1,11 @@
+# Perfil de exposicion/dev: ejemplo revisable, no se carga automaticamente.
+# Las replicas DR y Object Lock se aceptan temporalmente desactivados en dev.
+environment        = "dev"
+enable_dr_replicas = false
+enable_object_lock = false
+worker_mfa_mode    = "totp"
+
+# Definir expresamente enable_deletion_protection segun la politica aprobada.
+# Su valor tambien controla force_destroy de buckets S3 y vaults Backup; false
+# permite vaciar datos. No se autoriza ningun cambio de politica con este ejemplo.
+# Mantener credenciales fuera del archivo y usar un estado separado por entorno.
