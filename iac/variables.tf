@@ -149,7 +149,7 @@ variable "ecs_memory" {
 }
 
 variable "ecs_desired_count" {
-  description = "Numero de tareas APP-01. En dev 2; en produccion la base del diagrama es 18."
+  description = "Tareas APP-01 al crear el servicio; despues las ajusta el autoescalado."
   type        = number
   default     = 2
 
@@ -157,6 +157,23 @@ variable "ecs_desired_count" {
     condition     = var.ecs_desired_count >= 1
     error_message = "ecs_desired_count debe ser al menos 1."
   }
+}
+
+variable "ecs_min_count" {
+  description = "Minimo de tareas APP-01 para el autoescalado."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.ecs_min_count >= 1
+    error_message = "ecs_min_count debe ser al menos 1."
+  }
+}
+
+variable "ecs_max_count" {
+  description = "Maximo de tareas APP-01 para el autoescalado."
+  type        = number
+  default     = 2
 }
 
 variable "app_image_uri" {

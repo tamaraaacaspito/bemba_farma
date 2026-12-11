@@ -5,6 +5,10 @@ enable_object_lock      = true
 worker_mfa_mode         = "email"
 worker_account_recovery = "admin_only"
 
+ecs_min_count     = 2
+ecs_desired_count = 18
+ecs_max_count     = 48
+
 # Memoria en MiB y timeout en segundos.
 lambda_sizing = {
   l01 = { memory_size = 512, timeout = 15 }

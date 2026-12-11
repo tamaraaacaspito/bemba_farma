@@ -373,7 +373,43 @@ resource "aws_ecs_service" "app_01" {
     rollback = true
   }
 
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
+
   depends_on = [aws_lb_listener.internal]
 
   tags = { Name = local.app_name }
+}
+
+resource "aws_appautoscaling_target" "app_01" {
+  service_namespace  = "ecs"
+  resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.app_01.name}"
+  scalable_dimension = "ecs:service:DesiredCount"
+  min_capacity       = var.ecs_min_count
+  max_capacity       = var.ecs_max_count
+
+  lifecycle {
+    precondition {
+      condition     = var.ecs_min_count <= var.ecs_desired_count && var.ecs_desired_count <= var.ecs_max_count
+      error_message = "Se requiere ecs_min_count <= ecs_desired_count <= ecs_max_count."
+    }
+  }
+}
+
+resource "aws_appautoscaling_policy" "app_01_cpu" {
+  name               = "${local.app_name}-cpu"
+  policy_type        = "TargetTrackingScaling"
+  service_namespace  = aws_appautoscaling_target.app_01.service_namespace
+  resource_id        = aws_appautoscaling_target.app_01.resource_id
+  scalable_dimension = aws_appautoscaling_target.app_01.scalable_dimension
+
+  target_tracking_scaling_policy_configuration {
+    predefined_metric_specification {
+      predefined_metric_type = "ECSServiceAverageCPUUtilization"
+    }
+    target_value       = 60
+    scale_out_cooldown = 60
+    scale_in_cooldown  = 300
+  }
 }
