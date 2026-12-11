@@ -357,7 +357,7 @@ resource "aws_db_proxy_default_target_group" "main" {
 
   connection_pool_config {
     connection_borrow_timeout    = 120
-    max_connections_percent      = 100
+    max_connections_percent      = 70
     max_idle_connections_percent = 50
   }
 }

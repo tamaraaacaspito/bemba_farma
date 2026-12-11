@@ -9,6 +9,9 @@ ecs_min_count     = 2
 ecs_desired_count = 18
 ecs_max_count     = 48
 
+db_instance_class = "db.r6g.xlarge"
+redis_node_type   = "cache.r6g.large"
+
 # Memoria en MiB y timeout en segundos.
 lambda_sizing = {
   l01 = { memory_size = 512, timeout = 15 }
