@@ -111,7 +111,7 @@ iac/
    - Variables: `AWS_REGION` (`us-east-1`), `AWS_ROLE_ARN`, `TF_STATE_BUCKET`.
    - Secret: `TF_VAR_db_password` (la variable `db_password` es sensible y no tiene valor por defecto).
 
-> Los workflows todavía no pasan ese secreto a Terraform (ver [Pendientes](#pendientes)).
+> Los workflows `deploy` y `destroy` pasan ese secreto a Terraform y fijan `TF_VAR_enable_deletion_protection=false` para que el destroy de staging funcione. Si el secreto falta, el workflow se detiene antes de `init`.
 
 ---
 
@@ -125,9 +125,9 @@ iac/
 
 ## Cómo destruir (GitHub Actions)
 
-> **Nota:** Para destruir la infraestructura en entornos de prueba/demo académica, asegurarse de desplegar con `enable_deletion_protection = false` (por ejemplo mediante `TF_VAR_enable_deletion_protection=false`).
+> **Nota:** El workflow `deploy` ya despliega con `enable_deletion_protection = false`, así que el destroy funciona sin pasos extra. Un despliegue local debe usar el mismo valor.
 
-1. Ir a **Actions**, seleccionar el workflow `destroy` (`destroy.yml`) y pulsar **Run workflow**.
+1. Ir a **Actions**, seleccionar el workflow `destroy` (`destroy.yml`), marcar **Confirmar destrucción de la infraestructura de staging** y pulsar **Run workflow**.
 2. Verificar en los logs que finalice con `Destroy complete!`.
 
 Los secretos eliminados conservan su nombre reservado durante 7 días, así que un nuevo despliegue dentro de ese plazo puede fallar.
@@ -149,7 +149,6 @@ terraform -chdir=iac plan -var="db_password=TU_PASSWORD" -var="enable_deletion_p
 ## Pendientes
 
 - **Autenticación:** alinear la autenticación de `APP-01` (JWT propio) con Cognito.
-- **Workflows:** pasar `TF_VAR_db_password` y `TF_VAR_enable_deletion_protection`, construir y publicar la imagen de `APP-01` y revisar `verify-OICD.yml`.
-- **Permisos KMS:** la política de la llave principal no delega `Encrypt`/`Decrypt`; ECS y Lambda podrían recibir `AccessDenied`, y CloudWatch no podría publicar en el topic SNS cifrado.
+- **Imagen de `APP-01`:** falta construir y publicar en ECR una imagen que escuche en `8080` y responda `/health`; sin ella el ALB marca el servicio como no saludable.
 - **Código de las Lambdas:** hoy usan un archivo de relleno (`index.py`).
-- **Verificación:** falta Checkov y una prueba de despliegue en AWS.
+- **Verificación:** falta Checkov y una prueba de despliegue y destrucción en AWS.
