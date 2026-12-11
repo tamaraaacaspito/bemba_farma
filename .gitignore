@@ -10,3 +10,4 @@ iac/lambda.zip
 *.tfstate.*
 /docs/
 /result*.xml
+dist/
