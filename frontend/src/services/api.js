@@ -35,7 +35,7 @@ api.interceptors.response.use(
             // Limpiar sesión y redirigir al login
             localStorage.removeItem('eka_token');
             localStorage.removeItem('eka_usuario');
-            window.location.href = '/login';
+            window.location.href = `${import.meta.env.BASE_URL}login`;
         }
         return Promise.reject(error);
     }
