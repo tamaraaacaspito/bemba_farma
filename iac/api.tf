@@ -190,7 +190,7 @@ locals {
       http_method   = "POST"
       auth_type     = "NONE" # Firma x-signature validada dentro de L01
       authorizer_id = null
-      invoke_arn    = aws_lambda_function.l01.invoke_arn
+      invoke_arn    = aws_lambda_alias.live["l01"].invoke_arn
     }
   }
 
@@ -380,6 +380,7 @@ resource "aws_lambda_permission" "apigw" {
   statement_id  = "AllowAPIGatewayInvoke-${each.key}"
   action        = "lambda:InvokeFunction"
   function_name = each.value
+  qualifier     = aws_lambda_alias.live[each.key].name
   principal     = "apigateway.amazonaws.com"
   source_arn    = "${aws_api_gateway_rest_api.main.execution_arn}/*/POST/webhooks/pagos"
 }

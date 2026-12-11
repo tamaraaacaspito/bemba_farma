@@ -452,6 +452,7 @@ resource "aws_lambda_function" "l01" {
   role                    = aws_iam_role.lambda["pagos"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
+  publish                 = true
   filename                = data.archive_file.lambda["l01"].output_path
   source_code_hash        = data.archive_file.lambda["l01"].output_base64sha256
   timeout                 = var.lambda_sizing.l01.timeout
@@ -503,6 +504,7 @@ resource "aws_lambda_function" "l02" {
   role                    = aws_iam_role.lambda["jobs"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
+  publish                 = true
   filename                = data.archive_file.lambda["l02"].output_path
   source_code_hash        = data.archive_file.lambda["l02"].output_base64sha256
   timeout                 = var.lambda_sizing.l02.timeout
@@ -547,6 +549,7 @@ resource "aws_lambda_function" "l03" {
   role             = aws_iam_role.lambda["fiscal"].arn
   handler          = "index.handler"
   runtime          = "python3.12"
+  publish          = true
   filename         = data.archive_file.lambda["l03"].output_path
   source_code_hash = data.archive_file.lambda["l03"].output_base64sha256
   # visibility de q-comprobantes (300 s) >= 6 x timeout
@@ -585,9 +588,29 @@ resource "aws_lambda_function" "l03" {
   depends_on = [aws_cloudwatch_log_group.lambda]
 }
 
+locals {
+  lambda_functions = {
+    l01 = aws_lambda_function.l01
+    l02 = aws_lambda_function.l02
+    l03 = aws_lambda_function.l03
+    l04 = aws_lambda_function.l04
+    l05 = aws_lambda_function.l05
+    l06 = aws_lambda_function.l06
+    l07 = aws_lambda_function.l07
+    l08 = aws_lambda_function.l08
+  }
+}
+
+resource "aws_lambda_alias" "live" {
+  for_each         = local.lambda_functions
+  name             = "live"
+  function_name    = each.value.function_name
+  function_version = each.value.version
+}
+
 resource "aws_lambda_event_source_mapping" "l03_comprobantes" {
   event_source_arn        = aws_sqs_queue.comprobantes.arn
-  function_name           = aws_lambda_function.l03.arn
+  function_name           = aws_lambda_alias.live["l03"].arn
   batch_size              = 1 # un documento fiscal por invocación (D13)
   enabled                 = true
   function_response_types = ["ReportBatchItemFailures"]
@@ -608,6 +631,7 @@ resource "aws_lambda_function" "l04" {
   role             = aws_iam_role.lambda["notificaciones"].arn
   handler          = "index.handler"
   runtime          = "python3.12"
+  publish          = true
   filename         = data.archive_file.lambda["l04"].output_path
   source_code_hash = data.archive_file.lambda["l04"].output_base64sha256
   # visibility de q-notificaciones (335 s) >= 6 x 55 + 5 s de ventana
@@ -644,7 +668,7 @@ resource "aws_lambda_function" "l04" {
 
 resource "aws_lambda_event_source_mapping" "l04_notificaciones" {
   event_source_arn                   = aws_sqs_queue.notificaciones.arn
-  function_name                      = aws_lambda_function.l04.arn
+  function_name                      = aws_lambda_alias.live["l04"].arn
   batch_size                         = 10
   maximum_batching_window_in_seconds = local.l04_batching_window_seconds
   enabled                            = true
@@ -666,6 +690,7 @@ resource "aws_lambda_function" "l05" {
   role                    = aws_iam_role.lambda["l05"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
+  publish                 = true
   filename                = data.archive_file.lambda["l05"].output_path
   source_code_hash        = data.archive_file.lambda["l05"].output_base64sha256
   timeout                 = var.lambda_sizing.l05.timeout
@@ -715,6 +740,7 @@ resource "aws_lambda_function" "l06" {
   role                    = aws_iam_role.lambda["l06"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
+  publish                 = true
   filename                = data.archive_file.lambda["l06"].output_path
   source_code_hash        = data.archive_file.lambda["l06"].output_base64sha256
   timeout                 = var.lambda_sizing.l06.timeout
@@ -761,6 +787,7 @@ resource "aws_lambda_function" "l07" {
   role                    = aws_iam_role.lambda["l07"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
+  publish                 = true
   filename                = data.archive_file.lambda["l07"].output_path
   source_code_hash        = data.archive_file.lambda["l07"].output_base64sha256
   timeout                 = var.lambda_sizing.l07.timeout
@@ -811,6 +838,7 @@ resource "aws_lambda_function" "l08" {
   role                    = aws_iam_role.lambda["l08"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
+  publish                 = true
   filename                = data.archive_file.lambda["l08"].output_path
   source_code_hash        = data.archive_file.lambda["l08"].output_base64sha256
   timeout                 = var.lambda_sizing.l08.timeout
@@ -856,7 +884,7 @@ locals {
       name       = "generar-reportes"
       expression = "cron(0 2 * * ? *)"
       timezone   = "America/Lima"
-      target     = aws_lambda_function.l02.arn
+      target     = aws_lambda_alias.live["l02"].arn
       retries    = 3
       max_age    = 3600
     }
@@ -864,7 +892,7 @@ locals {
       name       = "liberar-reservas"
       expression = "rate(1 minute)"
       timezone   = "UTC"
-      target     = aws_lambda_function.l05.arn
+      target     = aws_lambda_alias.live["l05"].arn
       retries    = 0
       max_age    = 60
     }
@@ -872,7 +900,7 @@ locals {
       name       = "publicar-outbox"
       expression = "rate(1 minute)"
       timezone   = "UTC"
-      target     = aws_lambda_function.l06.arn
+      target     = aws_lambda_alias.live["l06"].arn
       retries    = 2
       max_age    = 120
     }
@@ -880,7 +908,7 @@ locals {
       name       = "conciliar-pagos"
       expression = "rate(1 minute)"
       timezone   = "UTC"
-      target     = aws_lambda_function.l07.arn
+      target     = aws_lambda_alias.live["l07"].arn
       retries    = 0
       max_age    = 60
     }
@@ -888,7 +916,7 @@ locals {
       name       = "conciliar-fiscal"
       expression = "rate(5 minutes)"
       timezone   = "UTC"
-      target     = aws_lambda_function.l08.arn
+      target     = aws_lambda_alias.live["l08"].arn
       retries    = 1
       max_age    = 300
     }
