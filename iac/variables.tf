@@ -197,6 +197,17 @@ variable "ecs_max_count" {
   default     = 2
 }
 
+variable "ecs_deployment_maximum_percent" {
+  description = "Techo de tareas durante el rolling update de APP-01. Con 2 tareas se requiere al menos 150."
+  type        = number
+  default     = 150
+
+  validation {
+    condition     = var.ecs_deployment_maximum_percent > 100 && var.ecs_deployment_maximum_percent <= 200
+    error_message = "ecs_deployment_maximum_percent debe estar entre 101 y 200."
+  }
+}
+
 variable "app_image_uri" {
   description = "Imagen de APP-01. Por defecto una imagen de smoke test; en staging/prod usar el digest de ECR."
   type        = string

@@ -383,7 +383,7 @@ resource "aws_ecs_service" "app_01" {
 
   health_check_grace_period_seconds  = 60
   deployment_minimum_healthy_percent = 100
-  deployment_maximum_percent         = 125
+  deployment_maximum_percent         = var.ecs_deployment_maximum_percent
   wait_for_steady_state              = false
 
   deployment_circuit_breaker {
