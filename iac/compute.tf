@@ -1,7 +1,6 @@
 # 8 Lambdas especializadas (L01–L08). Las operaciones HTTP de negocio
 # (F01–F40) viven en APP-01 (ECS Fargate, ver ecs.tf)
-# Roles IAM separados por capacidad: pagos (L01, L07), fiscal (L03, L08),
-# jobs (L02, L05, L06) y notificaciones (L04, sin VPC ni SQL)
+# Roles IAM por funcion; se conservan los nombres historicos de L01-L04.
 
 data "archive_file" "lambda" {
   type        = "zip"
@@ -81,6 +80,10 @@ locals {
     fiscal         = { vpc = true }
     jobs           = { vpc = true }
     notificaciones = { vpc = false }
+    l05            = { vpc = true }
+    l06            = { vpc = true }
+    l07            = { vpc = true }
+    l08            = { vpc = true }
   }
 }
 
@@ -121,7 +124,7 @@ resource "aws_iam_role_policy_attachment" "lambda_xray" {
   policy_arn = "arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess"
 }
 
-# Rol pagos — L01 (webhook) y L07 (conciliar y compensar pagos)
+# Rol pagos historico: L01 (webhook)
 data "aws_iam_policy_document" "lambda_pagos" {
   statement {
     sid       = "RDSConnect"
@@ -161,7 +164,7 @@ resource "aws_iam_role_policy" "lambda_pagos" {
   policy = data.aws_iam_policy_document.lambda_pagos.json
 }
 
-# Rol fiscal — L03 (emitir CPE/GRE) y L08 (conciliar fiscal)
+# Rol fiscal historico: L03 (emitir CPE/GRE)
 data "aws_iam_policy_document" "lambda_fiscal" {
   statement {
     sid       = "RDSConnect"
@@ -200,13 +203,10 @@ data "aws_iam_policy_document" "lambda_fiscal" {
   }
 
   statement {
-    sid     = "SendToDLQ"
-    effect  = "Allow"
-    actions = ["sqs:SendMessage"]
-    resources = [
-      aws_sqs_queue.comprobantes_dlq.arn,
-      aws_sqs_queue.notificaciones_dlq.arn
-    ]
+    sid       = "SendToDLQ"
+    effect    = "Allow"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.comprobantes_dlq.arn]
   }
 
   statement {
@@ -223,7 +223,7 @@ resource "aws_iam_role_policy" "lambda_fiscal" {
   policy = data.aws_iam_policy_document.lambda_fiscal.json
 }
 
-# Rol jobs — L02 (reportes), L05 (reservas), L06 (Outbox)
+# Rol jobs historico: L02 (reportes)
 data "aws_iam_policy_document" "lambda_jobs" {
   statement {
     sid       = "RDSConnect"
@@ -239,16 +239,11 @@ data "aws_iam_policy_document" "lambda_jobs" {
     resources = ["${aws_s3_bucket.docs.arn}/reportes/*"]
   }
 
-  # L06 es el único publicador de negocio hacia Q03/Q04
   statement {
-    sid     = "PublishOutbox"
-    effect  = "Allow"
-    actions = ["sqs:SendMessage"]
-    resources = [
-      aws_sqs_queue.comprobantes.arn,
-      aws_sqs_queue.notificaciones.arn,
-      aws_sqs_queue.notificaciones_dlq.arn
-    ]
+    sid       = "SendToDLQ"
+    effect    = "Allow"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.notificaciones_dlq.arn]
   }
 
   statement {
@@ -324,6 +319,116 @@ resource "aws_iam_role_policy" "lambda_notificaciones" {
   name   = "${local.name}-lambda-notificaciones-policy"
   role   = aws_iam_role.lambda["notificaciones"].id
   policy = data.aws_iam_policy_document.lambda_notificaciones.json
+}
+
+# Roles dedicados para los procesos programados L05-L08. Los usuarios SQL
+# se conservan por compatibilidad; sus GRANT se gestionan fuera de Terraform.
+data "aws_iam_policy_document" "lambda_l05" {
+  statement {
+    sid       = "RDSConnect"
+    actions   = ["rds-db:connect"]
+    resources = ["arn:aws:rds-db:${var.aws_region}:${local.account_id}:dbuser:${local.db_proxy_resource_id}/${local.db_user_jobs}"]
+  }
+  statement {
+    sid       = "SendToDLQ"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.notificaciones_dlq.arn]
+  }
+  statement {
+    sid       = "KMS"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+    resources = [aws_kms_key.main.arn]
+  }
+}
+
+data "aws_iam_policy_document" "lambda_l06" {
+  statement {
+    sid       = "RDSConnect"
+    actions   = ["rds-db:connect"]
+    resources = ["arn:aws:rds-db:${var.aws_region}:${local.account_id}:dbuser:${local.db_proxy_resource_id}/${local.db_user_jobs}"]
+  }
+  # Solo L06 publica eventos de negocio en Q03 y Q04.
+  statement {
+    sid     = "PublishOutbox"
+    actions = ["sqs:SendMessage"]
+    resources = [
+      aws_sqs_queue.comprobantes.arn,
+      aws_sqs_queue.notificaciones.arn,
+      aws_sqs_queue.notificaciones_dlq.arn
+    ]
+  }
+  statement {
+    sid       = "KMS"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+    resources = [aws_kms_key.main.arn]
+  }
+}
+
+data "aws_iam_policy_document" "lambda_l07" {
+  statement {
+    sid       = "RDSConnect"
+    actions   = ["rds-db:connect"]
+    resources = ["arn:aws:rds-db:${var.aws_region}:${local.account_id}:dbuser:${local.db_proxy_resource_id}/${local.db_user_pagos}"]
+  }
+  statement {
+    sid       = "SecretPagos"
+    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+    resources = [aws_secretsmanager_secret.payment_gateway.arn]
+  }
+  statement {
+    sid       = "SendToDLQ"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.notificaciones_dlq.arn]
+  }
+  statement {
+    sid       = "KMS"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+    resources = [aws_kms_key.main.arn]
+  }
+}
+
+data "aws_iam_policy_document" "lambda_l08" {
+  statement {
+    sid       = "RDSConnect"
+    actions   = ["rds-db:connect"]
+    resources = ["arn:aws:rds-db:${var.aws_region}:${local.account_id}:dbuser:${local.db_proxy_resource_id}/${local.db_user_fiscal}"]
+  }
+  statement {
+    sid       = "SecretNubefact"
+    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+    resources = [aws_secretsmanager_secret.nubefact.arn]
+  }
+  statement {
+    sid     = "S3DocsFiscales"
+    actions = ["s3:GetObject", "s3:PutObject"]
+    resources = [
+      "${aws_s3_bucket.docs.arn}/comprobantes/*",
+      "${aws_s3_bucket.docs.arn}/guias/*"
+    ]
+  }
+  statement {
+    sid       = "SendToDLQ"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.comprobantes_dlq.arn]
+  }
+  statement {
+    sid       = "KMS"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+    resources = [aws_kms_key.main.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "lambda_dedicada" {
+  for_each = {
+    l05 = data.aws_iam_policy_document.lambda_l05.json
+    l06 = data.aws_iam_policy_document.lambda_l06.json
+    l07 = data.aws_iam_policy_document.lambda_l07.json
+    l08 = data.aws_iam_policy_document.lambda_l08.json
+  }
+
+  name   = "${local.name}-lambda-${each.key}-policy"
+  role   = aws_iam_role.lambda[each.key].id
+  policy = each.value
 }
 
 # LOG GROUPS (KMS + retención, CKV_AWS_158 / CKV_AWS_338)
@@ -540,7 +645,7 @@ resource "aws_lambda_event_source_mapping" "l04_notificaciones" {
 resource "aws_lambda_function" "l05" {
   function_name           = local.lambda_fn.l05
   description             = "Expira reservas vencidas de forma atomica en SQL e invalida Redis"
-  role                    = aws_iam_role.lambda["jobs"].arn
+  role                    = aws_iam_role.lambda["l05"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
   filename                = data.archive_file.lambda.output_path
@@ -589,7 +694,7 @@ resource "aws_lambda_function" "l05" {
 resource "aws_lambda_function" "l06" {
   function_name           = local.lambda_fn.l06
   description             = "Reclama eventos Outbox (claim/lease) y publica en q-comprobantes / q-notificaciones"
-  role                    = aws_iam_role.lambda["jobs"].arn
+  role                    = aws_iam_role.lambda["l06"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
   filename                = data.archive_file.lambda.output_path
@@ -635,7 +740,7 @@ resource "aws_lambda_function" "l06" {
 resource "aws_lambda_function" "l07" {
   function_name           = local.lambda_fn.l07
   description             = "Concilia pagos pendientes/inciertos y ejecuta reembolsos autorizados en Mercado Pago"
-  role                    = aws_iam_role.lambda["pagos"].arn
+  role                    = aws_iam_role.lambda["l07"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
   filename                = data.archive_file.lambda.output_path
@@ -685,7 +790,7 @@ resource "aws_lambda_function" "l07" {
 resource "aws_lambda_function" "l08" {
   function_name           = local.lambda_fn.l08
   description             = "Consulta en Nubefact CPE/GRE inciertos y recupera documentos faltantes sin reemitir"
-  role                    = aws_iam_role.lambda["fiscal"].arn
+  role                    = aws_iam_role.lambda["l08"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
   filename                = data.archive_file.lambda.output_path
