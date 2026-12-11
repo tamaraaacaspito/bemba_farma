@@ -43,7 +43,7 @@ test('Business permissions are isolated and encrypted delivery remains permitted
     assert.match(docs[role], /"kms:Decrypt"/);
     assert.match(docs[role], /"kms:GenerateDataKey"/);
     assert.match(docs[role], /sqs:SendMessage/);
-    assert.match(docs[role], /_dlq\.arn/);
+    assert.match(docs[role], /(_dlq|lambda_async_failures)\.arn/);
   }
 });
 

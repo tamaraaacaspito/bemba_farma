@@ -247,7 +247,7 @@ data "aws_iam_policy_document" "lambda_jobs" {
     sid       = "SendToDLQ"
     effect    = "Allow"
     actions   = ["sqs:SendMessage"]
-    resources = [aws_sqs_queue.notificaciones_dlq.arn]
+    resources = [aws_sqs_queue.lambda_async_failures.arn]
   }
 
   statement {
@@ -336,7 +336,7 @@ data "aws_iam_policy_document" "lambda_l05" {
   statement {
     sid       = "SendToDLQ"
     actions   = ["sqs:SendMessage"]
-    resources = [aws_sqs_queue.notificaciones_dlq.arn]
+    resources = [aws_sqs_queue.lambda_async_failures.arn]
   }
   statement {
     sid       = "KMS"
@@ -357,9 +357,13 @@ data "aws_iam_policy_document" "lambda_l06" {
     actions = ["sqs:SendMessage"]
     resources = [
       aws_sqs_queue.comprobantes.arn,
-      aws_sqs_queue.notificaciones.arn,
-      aws_sqs_queue.notificaciones_dlq.arn
+      aws_sqs_queue.notificaciones.arn
     ]
+  }
+  statement {
+    sid       = "SendToDLQ"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.lambda_async_failures.arn]
   }
   statement {
     sid       = "KMS"
@@ -382,7 +386,7 @@ data "aws_iam_policy_document" "lambda_l07" {
   statement {
     sid       = "SendToDLQ"
     actions   = ["sqs:SendMessage"]
-    resources = [aws_sqs_queue.notificaciones_dlq.arn]
+    resources = [aws_sqs_queue.lambda_async_failures.arn]
   }
   statement {
     sid       = "KMS"
@@ -413,7 +417,7 @@ data "aws_iam_policy_document" "lambda_l08" {
   statement {
     sid       = "SendToDLQ"
     actions   = ["sqs:SendMessage"]
-    resources = [aws_sqs_queue.comprobantes_dlq.arn]
+    resources = [aws_sqs_queue.lambda_async_failures.arn]
   }
   statement {
     sid       = "KMS"
@@ -520,7 +524,7 @@ resource "aws_lambda_function" "l02" {
   }
 
   dead_letter_config {
-    target_arn = aws_sqs_queue.notificaciones_dlq.arn
+    target_arn = aws_sqs_queue.lambda_async_failures.arn
   }
 
   tracing_config {
@@ -706,7 +710,7 @@ resource "aws_lambda_function" "l05" {
   }
 
   dead_letter_config {
-    target_arn = aws_sqs_queue.notificaciones_dlq.arn
+    target_arn = aws_sqs_queue.lambda_async_failures.arn
   }
 
   tracing_config {
@@ -756,7 +760,7 @@ resource "aws_lambda_function" "l06" {
   }
 
   dead_letter_config {
-    target_arn = aws_sqs_queue.notificaciones_dlq.arn
+    target_arn = aws_sqs_queue.lambda_async_failures.arn
   }
 
   tracing_config {
@@ -803,7 +807,7 @@ resource "aws_lambda_function" "l07" {
   }
 
   dead_letter_config {
-    target_arn = aws_sqs_queue.notificaciones_dlq.arn
+    target_arn = aws_sqs_queue.lambda_async_failures.arn
   }
 
   tracing_config {
@@ -854,7 +858,7 @@ resource "aws_lambda_function" "l08" {
   }
 
   dead_letter_config {
-    target_arn = aws_sqs_queue.comprobantes_dlq.arn
+    target_arn = aws_sqs_queue.lambda_async_failures.arn
   }
 
   tracing_config {

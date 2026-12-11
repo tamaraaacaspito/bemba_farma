@@ -51,6 +51,24 @@ resource "aws_cloudwatch_metric_alarm" "dlq_scheduler_delivery" {
   }
 }
 
+resource "aws_cloudwatch_metric_alarm" "lambda_async_failures" {
+  alarm_name          = "${local.name}-lambda-async-failures-alarm"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "ApproximateNumberOfMessagesVisible"
+  namespace           = "AWS/SQS"
+  period              = 300
+  statistic           = "Sum"
+  threshold           = 0
+  alarm_description   = "Alerta si un job programado agoto sus reintentos asincronos"
+  actions_enabled     = true
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+
+  dimensions = {
+    QueueName = aws_sqs_queue.lambda_async_failures.name
+  }
+}
+
 resource "aws_cloudwatch_metric_alarm" "dlq_notificaciones" {
   alarm_name          = "${local.name}-dlq-notificaciones-alarm"
   comparison_operator = "GreaterThanThreshold"

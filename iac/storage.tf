@@ -666,6 +666,36 @@ resource "aws_sqs_queue" "scheduler_delivery_dlq" {
   tags                      = { Name = "${local.name}-scheduler-delivery-dlq" }
 }
 
+resource "aws_sqs_queue" "lambda_async_failures" {
+  name                      = "${local.name}-lambda-async-failures"
+  message_retention_seconds = 1209600 # 14 dias
+  kms_master_key_id         = aws_kms_key.main.arn
+  tags                      = { Name = "${local.name}-lambda-async-failures" }
+}
+
+data "aws_iam_policy_document" "sqs_lambda_async_failures_policy" {
+  statement {
+    sid       = "DenyNonTLS"
+    effect    = "Deny"
+    actions   = ["sqs:*"]
+    resources = [aws_sqs_queue.lambda_async_failures.arn]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_sqs_queue_policy" "lambda_async_failures" {
+  queue_url = aws_sqs_queue.lambda_async_failures.id
+  policy    = data.aws_iam_policy_document.sqs_lambda_async_failures_policy.json
+}
+
 resource "aws_sqs_queue" "comprobantes_dlq" {
   name                      = "${local.name}-q-comprobantes-dlq"
   message_retention_seconds = 1209600 # 14 días
