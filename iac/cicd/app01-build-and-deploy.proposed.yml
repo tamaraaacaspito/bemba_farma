@@ -1,0 +1,202 @@
+# PROPUESTA DE WORKFLOW (NO ACTIVO EN .github/workflows/)
+# Propósito: construir imagen ARM64 de APP-01, publicarla en ECR con digest inmutable
+# y delegar 100% de la revisión de ECS a Terraform mediante un plan revisado y aprobado.
+
+name: APP-01 Build & Terraform Deploy (Proposed)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Entorno destino (dev, staging, prod)
+        required: true
+        type: choice
+        options:
+          - dev
+          - staging
+          - prod
+      tfvars_file:
+        description: Archivo tfvars del entorno dentro de iac/
+        required: true
+        type: string
+        default: dev.tfvars
+      rollback_image_digest:
+        description: Opcional. Digest sha256:... existente en ECR para rollback sin rebuild
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: terraform-app01-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  build-image:
+    name: Build & Push APP-01 (ARM64 + Digest Inmutable)
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}-build
+    outputs:
+      image_uri: ${{ steps.resolve.outputs.image_uri }}
+      image_digest: ${{ steps.resolve.outputs.image_digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar credenciales AWS via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Login en Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Preparar QEMU y Buildx para ARM64
+        if: inputs.rollback_image_digest == ''
+        uses: docker/setup-qemu-action@v3
+
+      - name: Configurar Docker Buildx
+        if: inputs.rollback_image_digest == ''
+        uses: docker/setup-buildx-action@v3
+
+      - name: Construir y publicar imagen ARM64 con tag inmutable
+        if: inputs.rollback_image_digest == ''
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/bembafarma-${{ inputs.environment }}-app-01:sha-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Resolver URI inmutable por digest
+        id: resolve
+        shell: bash
+        run: |
+          REPO="${{ steps.ecr.outputs.registry }}/bembafarma-${{ inputs.environment }}-app-01"
+          if [ -n "${{ inputs.rollback_image_digest }}" ]; then
+            DIGEST="${{ inputs.rollback_image_digest }}"
+          else
+            DIGEST="${{ steps.build.outputs.digest }}"
+          fi
+
+          if [[ ! "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "Digest invalido: $DIGEST (se esperaba sha256:<64 hex>)"
+            exit 1
+          fi
+
+          echo "image_digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "image_uri=${REPO}@${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "Imagen inmutable resuelta: ${REPO}@${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
+
+  terraform-plan:
+    name: Terraform Plan (Revisable)
+    needs: build-image
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}-plan
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      TF_VAR_db_password: ${{ secrets.TF_VAR_db_password }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar credenciales AWS via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Instalar Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+
+      - name: Terraform Init (backend remoto con lockfile nativo S3)
+        run: >
+          terraform -chdir=iac init -input=false
+          -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          -backend-config="key=bembafarma/${{ inputs.environment }}/terraform.tfstate"
+          -backend-config="region=${{ vars.AWS_REGION }}"
+          -backend-config="encrypt=true"
+          -backend-config="use_lockfile=true"
+
+      - name: Terraform Validate
+        run: terraform -chdir=iac validate
+
+      - name: Generar Plan con digest inmutable de APP-01
+        run: >
+          terraform -chdir=iac plan -input=false
+          -var-file="${{ inputs.tfvars_file }}"
+          -var="app_image_uri=${{ needs.build-image.outputs.image_uri }}"
+          -var='app_container_command=[]'
+          -out=tfplan
+
+      - name: Exportar resumen legible del plan para revision
+        run: |
+          terraform -chdir=iac show -no-color tfplan > iac/tfplan.txt
+          echo "### Resumen del Plan (${{ inputs.environment }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Imagen inmutable: \`${{ needs.build-image.outputs.image_uri }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Archivo de variables: \`iac/${{ inputs.tfvars_file }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Subir artefacto de plan aprobado pendiente
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ inputs.environment }}-${{ github.run_id }}
+          path: |
+            iac/tfplan
+            iac/tfplan.txt
+          retention-days: 5
+
+  terraform-apply:
+    name: Terraform Apply (Solo Plan Aprobado)
+    needs: [build-image, terraform-plan]
+    runs-on: ubuntu-latest
+    # Configurar Required Reviewers en GitHub Environments para este entorno
+    environment: ${{ inputs.environment }}-apply
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      TF_VAR_db_password: ${{ secrets.TF_VAR_db_password }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar credenciales AWS via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Instalar Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+
+      - name: Descargar tfplan revisado y aprobado
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-${{ inputs.environment }}-${{ github.run_id }}
+          path: iac
+
+      - name: Terraform Init
+        run: >
+          terraform -chdir=iac init -input=false
+          -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          -backend-config="key=bembafarma/${{ inputs.environment }}/terraform.tfstate"
+          -backend-config="region=${{ vars.AWS_REGION }}"
+          -backend-config="encrypt=true"
+          -backend-config="use_lockfile=true"
+
+      - name: Aplicar exclusivamente el plan aprobado (sin comandos aws ecs)
+        run: terraform -chdir=iac apply -input=false tfplan
