@@ -370,7 +370,7 @@ resource "aws_db_proxy" "main" {
   require_tls            = true # Checkov CKV_AWS_339
   role_arn               = aws_iam_role.rds_proxy.arn
   vpc_security_group_ids = [aws_security_group.rds_proxy.id]
-  vpc_subnet_ids         = [aws_subnet.data_a.id, aws_subnet.data_b.id]
+  vpc_subnet_ids         = [aws_subnet.private_a.id, aws_subnet.private_b.id]
 
   auth {
     auth_scheme = "SECRETS"
