@@ -533,7 +533,7 @@ resource "aws_iam_role_policy" "s3_replication" {
   policy = data.aws_iam_policy_document.s3_replication[0].json
 }
 
-# La política de aws_kms_key.main no delega Decrypt: se concede por grant.
+# Decrypt sobre la llave principal se concede por grant, acotado al rol de replicación.
 resource "aws_kms_grant" "s3_replication_main_key" {
   count = var.enable_dr_replicas ? 1 : 0
 

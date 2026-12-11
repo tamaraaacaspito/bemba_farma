@@ -87,7 +87,7 @@ resource "aws_subnet" "public_a" {
   vpc_id                  = aws_vpc.main.id
   cidr_block              = var.public_subnet_cidrs[0]
   availability_zone       = local.az_a
-  map_public_ip_on_launch = false          # Checkov CKV_AWS_130
+  map_public_ip_on_launch = false # Checkov CKV_AWS_130
   tags                    = { Name = "${local.name}-public-a" }
 }
 

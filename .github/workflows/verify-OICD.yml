@@ -2,8 +2,6 @@ name: Verify OIDC
 
 on:
   workflow_dispatch:
-  push:
-    branches: [development]
 
 permissions:
   id-token: write
@@ -36,8 +34,8 @@ jobs:
       - name: Configurar credenciales de AWS
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::174655393856:role/lab09-github-actions-dev
-          aws-region: us-east-2
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: Verificar identidad
         run: aws sts get-caller-identity

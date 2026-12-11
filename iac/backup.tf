@@ -12,8 +12,8 @@ locals {
 }
 
 # ─── LLAVES KMS DE LOS VAULTS ────────────────────────────────────────────────
-# Los vaults usan llave propia: la política de aws_kms_key.main no permite que
-# la cuenta delegue GenerateDataKey/Decrypt, necesarios para crear el vault.
+# Los vaults usan llave propia, separada de aws_kms_key.main, para aislar los
+# respaldos de los datos operativos.
 
 data "aws_iam_policy_document" "backup_kms" {
   statement {
