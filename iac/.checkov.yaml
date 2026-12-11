@@ -1,0 +1,23 @@
+# Configuracion propuesta para Checkov sobre iac/ (incluyendo iac/bootstrap/)
+# NOTA: Esta configuracion NO ha sido ejecutada localmente porque Checkov no esta
+# instalado en este entorno. No habilitar "baseline" hasta completar el triaje
+# manual de hallazgos existentes (ver iac/CHECKOV.md).
+
+directory:
+  - .
+
+framework:
+  - terraform
+
+compact: true
+quiet: false
+soft-fail: false
+download-external-modules: false
+
+# Habilitar la siguiente linea UNICAMENTE despues de revisar y clasificar todos
+# los hallazgos existentes y aprobar la baseline en un PR revisado:
+# baseline: .checkov.baseline
+
+# Nunca usar skip-check globales para ocultar hallazgos criticos sin triaje.
+# Toda excepcion aprobada debe quedar declarada inline (#checkov:skip=...) con
+# justificacion y registrada en iac/CHECKOV.md.
