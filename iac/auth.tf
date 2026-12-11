@@ -66,7 +66,7 @@ resource "aws_cognito_user_pool_client" "clientes_web" {
   allowed_oauth_flows_user_pool_client = true
 
   allowed_oauth_flows  = ["code"]
-  allowed_oauth_scopes = ["openid", "email", "profile"]
+  allowed_oauth_scopes = ["openid", "email", "profile", "aws.cognito.signin.user.admin"]
 
   callback_urls = ["https://${aws_cloudfront_distribution.main.domain_name}/callback"]
   logout_urls   = ["https://${aws_cloudfront_distribution.main.domain_name}/logout"]
@@ -192,7 +192,7 @@ resource "aws_cognito_user_pool_client" "trabajadores_web" {
   allowed_oauth_flows_user_pool_client = true
 
   allowed_oauth_flows  = ["code"]
-  allowed_oauth_scopes = ["openid", "email", "profile"]
+  allowed_oauth_scopes = ["openid", "email", "profile", "aws.cognito.signin.user.admin"]
 
   callback_urls = ["https://${aws_cloudfront_distribution.main.domain_name}/interno/callback"]
   logout_urls   = ["https://${aws_cloudfront_distribution.main.domain_name}/interno/logout"]

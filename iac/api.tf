@@ -168,14 +168,17 @@ locals {
     publico = {
       auth_type     = "NONE"
       authorizer_id = null
+      scopes        = null
     }
     clientes = {
       auth_type     = "COGNITO_USER_POOLS"
       authorizer_id = aws_api_gateway_authorizer.clientes.id
+      scopes        = ["aws.cognito.signin.user.admin"]
     }
     gestion = {
       auth_type     = "COGNITO_USER_POOLS"
       authorizer_id = aws_api_gateway_authorizer.trabajadores.id
+      scopes        = ["aws.cognito.signin.user.admin"]
     }
   }
 
@@ -205,6 +208,7 @@ resource "aws_api_gateway_method" "app01_proxy" {
   http_method          = "ANY"
   authorization        = each.value.auth_type
   authorizer_id        = each.value.authorizer_id
+  authorization_scopes = each.value.scopes
   request_validator_id = aws_api_gateway_request_validator.main.id
 
   request_parameters = {
