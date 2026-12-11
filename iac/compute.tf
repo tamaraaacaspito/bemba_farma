@@ -49,6 +49,9 @@ locals {
 
   lambda_subnet_ids = [aws_subnet.private_a.id, aws_subnet.private_b.id]
 
+  # Se comparte con la guarda de visibilidad de Q04.
+  l04_batching_window_seconds = 5
+
   # Security Groups por capacidad (D05)
   sg_pagos = [ # L01, L07: SQL + Redis (invalidar) + endpoints + HTTPS Mercado Pago
     aws_security_group.lambda_db.id,
@@ -450,8 +453,8 @@ resource "aws_lambda_function" "l01" {
   runtime                 = "python3.12"
   filename                = data.archive_file.lambda.output_path
   source_code_hash        = data.archive_file.lambda.output_base64sha256
-  timeout                 = 29 # límite de integración de API Gateway
-  memory_size             = 256
+  timeout                 = var.lambda_sizing.l01.timeout
+  memory_size             = var.lambda_sizing.l01.memory_size
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 
@@ -501,8 +504,8 @@ resource "aws_lambda_function" "l02" {
   runtime                 = "python3.12"
   filename                = data.archive_file.lambda.output_path
   source_code_hash        = data.archive_file.lambda.output_base64sha256
-  timeout                 = 300
-  memory_size             = 512
+  timeout                 = var.lambda_sizing.l02.timeout
+  memory_size             = var.lambda_sizing.l02.memory_size
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 
@@ -546,8 +549,8 @@ resource "aws_lambda_function" "l03" {
   filename         = data.archive_file.lambda.output_path
   source_code_hash = data.archive_file.lambda.output_base64sha256
   # visibility de q-comprobantes (300 s) >= 6 x timeout
-  timeout                 = 50
-  memory_size             = 256
+  timeout                 = var.lambda_sizing.l03.timeout
+  memory_size             = var.lambda_sizing.l03.memory_size
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 
@@ -587,6 +590,13 @@ resource "aws_lambda_event_source_mapping" "l03_comprobantes" {
   batch_size              = 1 # un documento fiscal por invocación (D13)
   enabled                 = true
   function_response_types = ["ReportBatchItemFailures"]
+
+  lifecycle {
+    precondition {
+      condition     = aws_sqs_queue.comprobantes.visibility_timeout_seconds >= 6 * var.lambda_sizing.l03.timeout
+      error_message = "La visibilidad de Q03 debe ser al menos seis veces el timeout de L03."
+    }
+  }
 }
 
 # L04: enviar-notificaciones (SQS q-notificaciones, FUERA de VPC)
@@ -600,8 +610,8 @@ resource "aws_lambda_function" "l04" {
   filename         = data.archive_file.lambda.output_path
   source_code_hash = data.archive_file.lambda.output_base64sha256
   # visibility de q-notificaciones (335 s) >= 6 x 55 + 5 s de ventana
-  timeout                 = 55
-  memory_size             = 256
+  timeout                 = var.lambda_sizing.l04.timeout
+  memory_size             = var.lambda_sizing.l04.memory_size
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 
@@ -635,9 +645,16 @@ resource "aws_lambda_event_source_mapping" "l04_notificaciones" {
   event_source_arn                   = aws_sqs_queue.notificaciones.arn
   function_name                      = aws_lambda_function.l04.arn
   batch_size                         = 10
-  maximum_batching_window_in_seconds = 5
+  maximum_batching_window_in_seconds = local.l04_batching_window_seconds
   enabled                            = true
   function_response_types            = ["ReportBatchItemFailures"]
+
+  lifecycle {
+    precondition {
+      condition     = aws_sqs_queue.notificaciones.visibility_timeout_seconds >= 6 * var.lambda_sizing.l04.timeout + local.l04_batching_window_seconds
+      error_message = "La visibilidad de Q04 debe cubrir seis veces el timeout de L04 mas la ventana de lote."
+    }
+  }
 }
 
 # L05: liberar-reservas (T05 - rate 1 min)
@@ -650,8 +667,8 @@ resource "aws_lambda_function" "l05" {
   runtime                 = "python3.12"
   filename                = data.archive_file.lambda.output_path
   source_code_hash        = data.archive_file.lambda.output_base64sha256
-  timeout                 = 55
-  memory_size             = 256
+  timeout                 = var.lambda_sizing.l05.timeout
+  memory_size             = var.lambda_sizing.l05.memory_size
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 
@@ -699,8 +716,8 @@ resource "aws_lambda_function" "l06" {
   runtime                 = "python3.12"
   filename                = data.archive_file.lambda.output_path
   source_code_hash        = data.archive_file.lambda.output_base64sha256
-  timeout                 = 55
-  memory_size             = 256
+  timeout                 = var.lambda_sizing.l06.timeout
+  memory_size             = var.lambda_sizing.l06.memory_size
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 
@@ -745,8 +762,8 @@ resource "aws_lambda_function" "l07" {
   runtime                 = "python3.12"
   filename                = data.archive_file.lambda.output_path
   source_code_hash        = data.archive_file.lambda.output_base64sha256
-  timeout                 = 55 # cortar el lote antes del siguiente disparo
-  memory_size             = 256
+  timeout                 = var.lambda_sizing.l07.timeout
+  memory_size             = var.lambda_sizing.l07.memory_size
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 
@@ -795,8 +812,8 @@ resource "aws_lambda_function" "l08" {
   runtime                 = "python3.12"
   filename                = data.archive_file.lambda.output_path
   source_code_hash        = data.archive_file.lambda.output_base64sha256
-  timeout                 = 240
-  memory_size             = 256
+  timeout                 = var.lambda_sizing.l08.timeout
+  memory_size             = var.lambda_sizing.l08.memory_size
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
   kms_key_arn             = aws_kms_key.main.arn
 

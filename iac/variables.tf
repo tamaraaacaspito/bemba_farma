@@ -83,6 +83,36 @@ variable "lambda_reserved_concurrency" {
   default     = 1
 }
 
+variable "lambda_sizing" {
+  description = "Memoria MiB y timeout en segundos para cada funcion Lambda."
+  type = map(object({
+    memory_size = number
+    timeout     = number
+  }))
+  default = {
+    l01 = { memory_size = 256, timeout = 29 }
+    l02 = { memory_size = 512, timeout = 300 }
+    l03 = { memory_size = 256, timeout = 50 }
+    l04 = { memory_size = 256, timeout = 55 }
+    l05 = { memory_size = 256, timeout = 55 }
+    l06 = { memory_size = 256, timeout = 55 }
+    l07 = { memory_size = 256, timeout = 55 }
+    l08 = { memory_size = 256, timeout = 240 }
+  }
+
+  validation {
+    condition = toset(keys(var.lambda_sizing)) == toset(["l01", "l02", "l03", "l04", "l05", "l06", "l07", "l08"]) && alltrue([
+      for config in values(var.lambda_sizing) : config.memory_size >= 128 && config.memory_size <= 10240 && config.memory_size == floor(config.memory_size) && config.timeout >= 1 && config.timeout <= 900 && config.timeout == floor(config.timeout)
+    ])
+    error_message = "lambda_sizing requiere l01-l08, memoria entera de 128 a 10240 MiB y timeout entero de 1 a 900 segundos."
+  }
+
+  validation {
+    condition     = try(var.lambda_sizing.l01.timeout <= 29, false)
+    error_message = "El timeout de L01 debe ser como maximo 29 segundos por API Gateway."
+  }
+}
+
 variable "enable_deletion_protection" {
   description = "Proteccion contra borrado en RDS, DynamoDB y Cognito (desactivar para destroy rapido en pruebas)"
   type        = bool

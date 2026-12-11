@@ -1,13 +1,26 @@
 # Perfil de produccion objetivo: ejemplo revisable, no se carga automaticamente.
-environment        = "prod"
-enable_dr_replicas = true
-enable_object_lock = true
-worker_mfa_mode    = "email"
+environment             = "prod"
+enable_dr_replicas      = true
+enable_object_lock      = true
+worker_mfa_mode         = "email"
+worker_account_recovery = "admin_only"
+
+# Objetivos de memoria y timeout aprobados para produccion (MiB y segundos).
+lambda_sizing = {
+  l01 = { memory_size = 512, timeout = 15 }
+  l02 = { memory_size = 2048, timeout = 600 }
+  l03 = { memory_size = 1024, timeout = 50 }
+  l04 = { memory_size = 512, timeout = 55 }
+  l05 = { memory_size = 512, timeout = 45 }
+  l06 = { memory_size = 512, timeout = 45 }
+  l07 = { memory_size = 1024, timeout = 45 }
+  l08 = { memory_size = 1024, timeout = 120 }
+}
 
 # Antes de usarlo: acordar y definir enable_deletion_protection explicitamente;
 # tambien controla force_destroy de buckets S3 y vaults Backup. Evaluar el estado
 # y la migracion del bucket existente antes de habilitar Object Lock.
-# Configurar y verificar las identidades SES necesarias en ambas regiones y la
-# recuperacion de cuentas de trabajadores, sin colocar credenciales aqui.
+# Configurar y verificar las identidades SES necesarias en ambas regiones y el
+# procedimiento administrativo de recuperacion, sin colocar credenciales aqui.
 # Usar un estado separado y validar DR, MRR Cognito, secretos y artefactos reales.
 # El perfil por si solo no implementa MRR Cognito ni replica secretos regionales.
