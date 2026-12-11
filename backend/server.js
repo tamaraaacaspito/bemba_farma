@@ -12,6 +12,7 @@ const { conectarDB } = require('./src/config/db');
 const { sincronizarModelos } = require('./src/models/index');
 const { configurarSwagger } = require('./src/config/swagger');
 const errorHandler = require('./src/middleware/errorHandler');
+const { origenesPermitidos } = require('./src/config/cors');
 
 const app = express();
 const PORT = process.env.PORT || 8080;
@@ -21,21 +22,7 @@ app.use(helmet({
     crossOriginEmbedderPolicy: false
 }));
 
-const cloudfrontOrigin = process.env.CLOUDFRONT_DOMAIN
-    ? `https://${process.env.CLOUDFRONT_DOMAIN}`
-    : null;
-
-const allowedOrigins = [
-    process.env.FRONTEND_URL || 'http://localhost:5173',
-    process.env.INSTITUCIONAL_URL || 'http://localhost:5174',
-    cloudfrontOrigin,
-    'http://localhost:5173',
-    'http://localhost:5174',
-    'http://localhost:8080',
-    'http://192.168.18.65:5173',
-    'http://181.64.105.30:5173',
-    'http://10.81.13.251:5173'
-].filter(Boolean);
+const allowedOrigins = origenesPermitidos();
 
 app.use(cors({
     origin: (origin, callback) => {
