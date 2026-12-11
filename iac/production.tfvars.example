@@ -1,0 +1,13 @@
+# Perfil de produccion objetivo: ejemplo revisable, no se carga automaticamente.
+environment        = "prod"
+enable_dr_replicas = true
+enable_object_lock = true
+worker_mfa_mode    = "email"
+
+# Antes de usarlo: acordar y definir enable_deletion_protection explicitamente;
+# tambien controla force_destroy de buckets S3 y vaults Backup. Evaluar el estado
+# y la migracion del bucket existente antes de habilitar Object Lock.
+# Configurar y verificar las identidades SES necesarias en ambas regiones y la
+# recuperacion de cuentas de trabajadores, sin colocar credenciales aqui.
+# Usar un estado separado y validar DR, MRR Cognito, secretos y artefactos reales.
+# El perfil por si solo no implementa MRR Cognito ni replica secretos regionales.
