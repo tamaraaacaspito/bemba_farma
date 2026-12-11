@@ -101,6 +101,27 @@ resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
   }
 }
 
+# Los throttles se vigilan para las ocho funciones, no solo las criticas.
+resource "aws_cloudwatch_metric_alarm" "lambda_throttles" {
+  for_each            = local.lambda_fn
+  alarm_name          = "${local.name}-${each.key}-throttles-alarm"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "Throttles"
+  namespace           = "AWS/Lambda"
+  period              = 300
+  statistic           = "Sum"
+  threshold           = 0
+  alarm_description   = "Alerta si ${each.key} registra throttles"
+  actions_enabled     = true
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    FunctionName = each.value
+  }
+}
+
 # ALARMAS API GATEWAY, RDS Y REDIS
 
 resource "aws_cloudwatch_metric_alarm" "api_5xx_errors" {
