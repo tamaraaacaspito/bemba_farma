@@ -69,35 +69,96 @@ resource "aws_cloudwatch_metric_alarm" "dlq_notificaciones" {
   }
 }
 
-# ALARMAS LAMBDA CRÍTICAS (pagos, fiscal, notificaciones, Outbox)
-
-locals {
-  lambda_alarms = {
-    l01 = { fn = aws_lambda_function.l01.function_name, desc = "L01 procesar-webhook-pago" }
-    l03 = { fn = aws_lambda_function.l03.function_name, desc = "L03 emitir-documento-fiscal" }
-    l04 = { fn = aws_lambda_function.l04.function_name, desc = "L04 enviar-notificaciones" }
-    l06 = { fn = aws_lambda_function.l06.function_name, desc = "L06 publicar-outbox" }
-    l07 = { fn = aws_lambda_function.l07.function_name, desc = "L07 conciliar-pagos" }
-    l08 = { fn = aws_lambda_function.l08.function_name, desc = "L08 conciliar-fiscal" }
+resource "aws_cloudwatch_metric_alarm" "sqs_message_age" {
+  for_each = {
+    comprobantes   = aws_sqs_queue.comprobantes.name
+    notificaciones = aws_sqs_queue.notificaciones.name
   }
-}
 
-resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
-  for_each            = local.lambda_alarms
-  alarm_name          = "${local.name}-${each.key}-errors-alarm"
+  alarm_name          = "${local.name}-q-${each.key}-edad-alarm"
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = 1
-  metric_name         = "Errors"
-  namespace           = "AWS/Lambda"
+  metric_name         = "ApproximateAgeOfOldestMessage"
+  namespace           = "AWS/SQS"
   period              = 300
-  statistic           = "Sum"
-  threshold           = 0
-  alarm_description   = "Alerta si ${each.value.desc} registra errores"
-  actions_enabled     = true # Checkov CKV_AWS_319
+  statistic           = "Maximum"
+  threshold           = 300
+  alarm_description   = "Alerta si q-${each.key} tiene mensajes de mas de 5 minutos"
+  actions_enabled     = true
   alarm_actions       = [aws_sns_topic.alerts.arn]
 
   dimensions = {
-    FunctionName = each.value.fn
+    QueueName = each.value
+  }
+}
+
+# ALARMAS LAMBDA
+
+resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
+  for_each            = local.lambda_fn
+  alarm_name          = "${local.name}-${each.key}-errors-alarm"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  threshold           = 1
+  alarm_description   = "Alerta si los errores de ${each.key} superan 1% en 5 minutos"
+  treat_missing_data  = "notBreaching"
+  actions_enabled     = true # Checkov CKV_AWS_319
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+
+  metric_query {
+    id          = "rate"
+    label       = "Porcentaje de errores"
+    expression  = "100 * FILL(errors, 0) / invocations"
+    return_data = true
+  }
+
+  dynamic "metric_query" {
+    for_each = {
+      errors      = "Errors"
+      invocations = "Invocations"
+    }
+    content {
+      id = metric_query.key
+      metric {
+        metric_name = metric_query.value
+        namespace   = "AWS/Lambda"
+        period      = 300
+        stat        = "Sum"
+        dimensions = {
+          FunctionName = each.value
+        }
+      }
+    }
+  }
+}
+
+locals {
+  scheduled_job_periods = {
+    l02 = 86400
+    l05 = 300
+    l06 = 300
+    l07 = 300
+    l08 = 900
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "scheduled_job_missing" {
+  for_each            = local.scheduled_job_periods
+  alarm_name          = "${local.name}-${each.key}-job-ausente-alarm"
+  comparison_operator = "LessThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "Invocations"
+  namespace           = "AWS/Lambda"
+  period              = each.value
+  statistic           = "Sum"
+  threshold           = 1
+  alarm_description   = "Alerta si ${each.key} no se ejecuta en ${each.value} segundos"
+  treat_missing_data  = "breaching"
+  actions_enabled     = true
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+
+  dimensions = {
+    FunctionName = local.lambda_fn[each.key]
   }
 }
 
@@ -131,9 +192,10 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx_errors" {
   metric_name         = "5XXError"
   namespace           = "AWS/ApiGateway"
   period              = 300
-  statistic           = "Sum"
-  threshold           = 5
-  alarm_description   = "Alerta si el API Gateway REST genera errores 5xx sostenidos"
+  statistic           = "Average"
+  threshold           = 0.01
+  alarm_description   = "Alerta si los errores 5xx del API Gateway superan 1% en 5 minutos"
+  treat_missing_data  = "notBreaching"
   actions_enabled     = true
   alarm_actions       = [aws_sns_topic.alerts.arn]
 
