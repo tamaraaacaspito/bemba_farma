@@ -3,9 +3,10 @@
 # Roles IAM por funcion; se conservan los nombres historicos de L01-L04.
 
 data "archive_file" "lambda" {
+  for_each    = toset(keys(local.lambda_fn))
   type        = "zip"
-  source_file = "${path.module}/index.py"
-  output_path = "${path.module}/lambda.zip"
+  source_dir  = "${path.module}/lambdas/${each.key}"
+  output_path = "${path.module}/.build/lambdas/${each.key}.zip"
 }
 
 # CODE SIGNING (CKV_AWS_272)
@@ -451,8 +452,8 @@ resource "aws_lambda_function" "l01" {
   role                    = aws_iam_role.lambda["pagos"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
-  filename                = data.archive_file.lambda.output_path
-  source_code_hash        = data.archive_file.lambda.output_base64sha256
+  filename                = data.archive_file.lambda["l01"].output_path
+  source_code_hash        = data.archive_file.lambda["l01"].output_base64sha256
   timeout                 = var.lambda_sizing.l01.timeout
   memory_size             = var.lambda_sizing.l01.memory_size
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
@@ -502,8 +503,8 @@ resource "aws_lambda_function" "l02" {
   role                    = aws_iam_role.lambda["jobs"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
-  filename                = data.archive_file.lambda.output_path
-  source_code_hash        = data.archive_file.lambda.output_base64sha256
+  filename                = data.archive_file.lambda["l02"].output_path
+  source_code_hash        = data.archive_file.lambda["l02"].output_base64sha256
   timeout                 = var.lambda_sizing.l02.timeout
   memory_size             = var.lambda_sizing.l02.memory_size
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
@@ -546,8 +547,8 @@ resource "aws_lambda_function" "l03" {
   role             = aws_iam_role.lambda["fiscal"].arn
   handler          = "index.handler"
   runtime          = "python3.12"
-  filename         = data.archive_file.lambda.output_path
-  source_code_hash = data.archive_file.lambda.output_base64sha256
+  filename         = data.archive_file.lambda["l03"].output_path
+  source_code_hash = data.archive_file.lambda["l03"].output_base64sha256
   # visibility de q-comprobantes (300 s) >= 6 x timeout
   timeout                 = var.lambda_sizing.l03.timeout
   memory_size             = var.lambda_sizing.l03.memory_size
@@ -607,8 +608,8 @@ resource "aws_lambda_function" "l04" {
   role             = aws_iam_role.lambda["notificaciones"].arn
   handler          = "index.handler"
   runtime          = "python3.12"
-  filename         = data.archive_file.lambda.output_path
-  source_code_hash = data.archive_file.lambda.output_base64sha256
+  filename         = data.archive_file.lambda["l04"].output_path
+  source_code_hash = data.archive_file.lambda["l04"].output_base64sha256
   # visibility de q-notificaciones (335 s) >= 6 x 55 + 5 s de ventana
   timeout                 = var.lambda_sizing.l04.timeout
   memory_size             = var.lambda_sizing.l04.memory_size
@@ -665,8 +666,8 @@ resource "aws_lambda_function" "l05" {
   role                    = aws_iam_role.lambda["l05"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
-  filename                = data.archive_file.lambda.output_path
-  source_code_hash        = data.archive_file.lambda.output_base64sha256
+  filename                = data.archive_file.lambda["l05"].output_path
+  source_code_hash        = data.archive_file.lambda["l05"].output_base64sha256
   timeout                 = var.lambda_sizing.l05.timeout
   memory_size             = var.lambda_sizing.l05.memory_size
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
@@ -714,8 +715,8 @@ resource "aws_lambda_function" "l06" {
   role                    = aws_iam_role.lambda["l06"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
-  filename                = data.archive_file.lambda.output_path
-  source_code_hash        = data.archive_file.lambda.output_base64sha256
+  filename                = data.archive_file.lambda["l06"].output_path
+  source_code_hash        = data.archive_file.lambda["l06"].output_base64sha256
   timeout                 = var.lambda_sizing.l06.timeout
   memory_size             = var.lambda_sizing.l06.memory_size
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
@@ -760,8 +761,8 @@ resource "aws_lambda_function" "l07" {
   role                    = aws_iam_role.lambda["l07"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
-  filename                = data.archive_file.lambda.output_path
-  source_code_hash        = data.archive_file.lambda.output_base64sha256
+  filename                = data.archive_file.lambda["l07"].output_path
+  source_code_hash        = data.archive_file.lambda["l07"].output_base64sha256
   timeout                 = var.lambda_sizing.l07.timeout
   memory_size             = var.lambda_sizing.l07.memory_size
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn
@@ -810,8 +811,8 @@ resource "aws_lambda_function" "l08" {
   role                    = aws_iam_role.lambda["l08"].arn
   handler                 = "index.handler"
   runtime                 = "python3.12"
-  filename                = data.archive_file.lambda.output_path
-  source_code_hash        = data.archive_file.lambda.output_base64sha256
+  filename                = data.archive_file.lambda["l08"].output_path
+  source_code_hash        = data.archive_file.lambda["l08"].output_base64sha256
   timeout                 = var.lambda_sizing.l08.timeout
   memory_size             = var.lambda_sizing.l08.memory_size
   code_signing_config_arn = aws_lambda_code_signing_config.main.arn

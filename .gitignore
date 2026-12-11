@@ -5,6 +5,8 @@ node_modules/
 .env
 iac/backend.hcl
 iac/.terraform/
+iac/.build/
+iac/bootstrap/.terraform/
 iac/lambda.zip
 *.tfstate
 *.tfstate.*
