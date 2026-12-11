@@ -911,7 +911,14 @@ data "aws_iam_policy_document" "scheduler_policy" {
     sid       = "SendToDLQ"
     effect    = "Allow"
     actions   = ["sqs:SendMessage"]
-    resources = [aws_sqs_queue.notificaciones_dlq.arn]
+    resources = [aws_sqs_queue.scheduler_delivery_dlq.arn]
+  }
+
+  statement {
+    sid       = "EncryptSchedulerDeliveryDLQ"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+    resources = [aws_kms_key.main.arn]
   }
 }
 
@@ -943,7 +950,7 @@ resource "aws_scheduler_schedule" "this" {
     }
 
     dead_letter_config {
-      arn = aws_sqs_queue.notificaciones_dlq.arn
+      arn = aws_sqs_queue.scheduler_delivery_dlq.arn
     }
   }
 }
