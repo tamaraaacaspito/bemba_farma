@@ -39,13 +39,13 @@ Cuando el equipo ejecute Checkov en un runner de CI o estación con `checkov` in
 
 ## 3. Registro de excepciones `#checkov:skip` actualmente declaradas en `iac/`
 
-| Archivo y línea | Regla Checkov | Recurso | Tipo | Motivo y control compensatorio | Responsable |
+| Archivo | Regla Checkov | Recurso | Tipo | Motivo y control compensatorio | Responsable |
 | --- | --- | --- | --- | --- | --- |
-| `iac/auth.tf:12` | `CKV_AWS_136` | `aws_cognito_user_pool.clientes` | Aceptada (FinOps) | Se usa plan `ESSENTIALS` (en lugar de `PLUS`/Advanced Security) para optimizar costos por MAU. Control compensatorio: AWS WAF regional asociado al User Pool con rate limit y logging cifrado con redacción de encabezados sensibles. | Equipo Seguridad / Arquitectura (PR1) |
-| `iac/auth.tf:96` | `CKV_AWS_136` | `aws_cognito_user_pool.trabajadores` | Aceptada (FinOps) | Se usa plan `ESSENTIALS` por decisión FinOps. Control compensatorio: MFA obligatorio (`totp` o `email` en prod) + AWS WAF regional asociado al User Pool y a su réplica DR si aplica. | Equipo Seguridad / Arquitectura (PR1) |
-| `iac/compute.tf:622` | `CKV_AWS_117` | `aws_lambda_function.l04` (`enviar-notificaciones`) | Aceptada (Diseño) | `L04` corre deliberadamente fuera de VPC porque solo interactúa con servicios gestionados AWS (SQS, DynamoDB, SES y SNS), evitando consumo innecesario de ENIs y tráfico NAT. IAM mínimo exclusivo en `aws_iam_role.lambda["l04"]`. | Equipo Cómputo / Serverless (PR3) |
-| `iac/ecs.tf:231` | `CKV_AWS_91` | `aws_lb.internal` | **Temporal (Deuda técnica)** | Access logs del ALB interno aún pendientes de configurar bucket policy específica para la cuenta regional de ELB Logging en `aws_s3_bucket.logs`. **Acción pendiente:** habilitar `access_logs` y remover este skip antes del pase a producción. | Equipo ECS / Observabilidad (PR4 / PR5) |
-| `iac/ecs.tf:268` | `CKV_AWS_2` | `aws_lb_listener.internal` | Aceptada (Diseño) | Tráfico estrictamente privado en subredes privadas (`VPC Link -> ALB interno :80 -> APP-01 :8080`, protegido por Security Groups dedicados sin exposición pública). TLS 1.2+ se exige en todo el borde público (CloudFront y API Gateway). | Equipo API / ECS (PR4) |
+| `iac/auth.tf` | `CKV_AWS_136` | `aws_cognito_user_pool.clientes` | Aceptada (FinOps) | Se usa plan `LITE` (en lugar de `PLUS`/Advanced Security) para optimizar costos por MAU. Control compensatorio: AWS WAF regional asociado al User Pool con rate limit y logging cifrado con redacción de encabezados sensibles. | Equipo Seguridad / Arquitectura (PR1) |
+| `iac/auth.tf` | `CKV_AWS_136` | `aws_cognito_user_pool.trabajadores` | Aceptada (FinOps) | Se usa plan `ESSENTIALS` por decisión FinOps. Control compensatorio: MFA obligatorio (`totp` o `email` en prod) + AWS WAF regional asociado al User Pool y a su réplica DR si aplica. | Equipo Seguridad / Arquitectura (PR1) |
+| `iac/compute.tf` | `CKV_AWS_117` | `aws_lambda_function.l04` (`enviar-notificaciones`) | Aceptada (Diseño) | `L04` corre deliberadamente fuera de VPC porque solo interactúa con servicios gestionados AWS (SQS, DynamoDB, SES y SNS), evitando consumo innecesario de ENIs y tráfico NAT. IAM mínimo exclusivo en `aws_iam_role.lambda["l04"]`. | Equipo Cómputo / Serverless (PR3) |
+| `iac/ecs.tf` | `CKV_AWS_91` | `aws_lb.internal` | **Temporal (Deuda técnica)** | Access logs del ALB interno aún pendientes de configurar bucket policy específica para la cuenta regional de ELB Logging en `aws_s3_bucket.logs`. **Acción pendiente:** habilitar `access_logs` y remover este skip antes del pase a producción. | Equipo ECS / Observabilidad (PR4 / PR5) |
+| `iac/ecs.tf` | `CKV_AWS_2` | `aws_lb_listener.internal` | Aceptada (Diseño) | Tráfico estrictamente privado en subredes privadas (`VPC Link -> ALB interno :80 -> APP-01 :8080`, protegido por Security Groups dedicados sin exposición pública). TLS 1.2+ se exige en todo el borde público (CloudFront y API Gateway). | Equipo API / ECS (PR4) |
 
 ---
 
