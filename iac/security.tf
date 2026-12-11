@@ -6,16 +6,13 @@
 # ─── KMS CMK ─────────────────────────────────────────────────────────────────
 
 data "aws_iam_policy_document" "kms_key_policy" {
-  # Administración desde la cuenta raíz
+  # La cuenta administra la llave (incluye PutKeyPolicy, exigido por AWS al crearla)
+  # y delega su uso a IAM: los roles de Lambda, ECS, Scheduler y del despliegue
+  # solo obtienen Encrypt/Decrypt/GenerateDataKey si sus políticas IAM lo conceden.
   statement {
-    sid    = "EnableIAMUserPermissions"
-    effect = "Allow"
-    actions = [
-      "kms:Create*", "kms:Describe*", "kms:Enable*", "kms:List*",
-      "kms:Update*", "kms:Revoke*", "kms:Disable*", "kms:Get*",
-      "kms:Delete*", "kms:TagResource", "kms:UntagResource",
-      "kms:ScheduleKeyDeletion", "kms:CancelKeyDeletion"
-    ]
+    sid       = "EnableIAMUserPermissions"
+    effect    = "Allow"
+    actions   = ["kms:*"]
     resources = ["arn:aws:kms:${var.aws_region}:${local.account_id}:key/*"]
     principals {
       type        = "AWS"
@@ -86,6 +83,56 @@ data "aws_iam_policy_document" "kms_key_policy" {
         "elasticache.amazonaws.com",
         "secretsmanager.amazonaws.com"
       ]
+    }
+  }
+
+  # Alarmas de CloudWatch que publican en el topic SNS cifrado (observability.tf)
+  statement {
+    sid       = "AllowCloudWatchAlarmsToSNS"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey*"]
+    resources = ["arn:aws:kms:${var.aws_region}:${local.account_id}:key/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudwatch.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
+    }
+  }
+
+  # CloudTrail cifra sus registros con esta llave (aws_cloudtrail.main)
+  statement {
+    sid       = "AllowCloudTrailEncrypt"
+    effect    = "Allow"
+    actions   = ["kms:GenerateDataKey*"]
+    resources = ["arn:aws:kms:${var.aws_region}:${local.account_id}:key/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudtrail.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
+    }
+    condition {
+      test     = "StringLike"
+      variable = "kms:EncryptionContext:aws:cloudtrail:arn"
+      values   = ["arn:aws:cloudtrail:*:${local.account_id}:trail/*"]
+    }
+  }
+
+  statement {
+    sid       = "AllowCloudTrailDescribeKey"
+    effect    = "Allow"
+    actions   = ["kms:DescribeKey"]
+    resources = ["arn:aws:kms:${var.aws_region}:${local.account_id}:key/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudtrail.amazonaws.com"]
     }
   }
 }
