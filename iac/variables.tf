@@ -160,9 +160,31 @@ variable "app_db_user" {
 }
 
 variable "enable_dr_replicas" {
-  description = "Habilita replicas DR en us-west-2 (RDS, backup, Cognito). Desactivado en demo/staging."
+  description = "Habilita recursos DR en us-west-2 para RDS, S3, Backup y, si se configura remitente, SES. No habilita replicas de Cognito."
   type        = bool
   default     = false
+}
+
+variable "worker_mfa_mode" {
+  description = "Factor MFA obligatorio para trabajadores: totp o email mediante SES."
+  type        = string
+  default     = "totp"
+
+  validation {
+    condition     = contains(["totp", "email"], var.worker_mfa_mode)
+    error_message = "worker_mfa_mode debe ser totp o email."
+  }
+}
+
+variable "worker_account_recovery" {
+  description = "Recuperacion para MFA email: admin_only o verified_phone_number; debe elegirse explicitamente."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = contains(["", "admin_only", "verified_phone_number"], var.worker_account_recovery)
+    error_message = "worker_account_recovery debe ser vacio, admin_only o verified_phone_number."
+  }
 }
 
 variable "enable_object_lock" {

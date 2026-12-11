@@ -114,10 +114,19 @@ resource "aws_cognito_user_pool" "trabajadores" {
     temporary_password_validity_days = 3
   }
 
-  # MFA OBLIGATORIO para trabajadores (en PR 5 se ajusta a Email OTP vía SES + MRR)
+  # MFA permanece obligatorio en ambos modos. La migracion de un pool existente
+  # requiere preparar SES/recuperacion antes de cambiar el factor y probar TOTP.
   mfa_configuration = "ON"
   software_token_mfa_configuration {
-    enabled = true
+    enabled = var.worker_mfa_mode == "totp"
+  }
+
+  dynamic "email_mfa_configuration" {
+    for_each = var.worker_mfa_mode == "email" ? [1] : []
+    content {
+      subject = "Codigo de verificacion"
+      message = "Su codigo de verificacion es {####}"
+    }
   }
 
   verification_message_template {
@@ -125,7 +134,8 @@ resource "aws_cognito_user_pool" "trabajadores" {
   }
 
   email_configuration {
-    email_sending_account = "COGNITO_DEFAULT"
+    email_sending_account = var.worker_mfa_mode == "email" ? "DEVELOPER" : "COGNITO_DEFAULT"
+    source_arn            = var.worker_mfa_mode == "email" ? try(aws_ses_email_identity.sender[0].arn, null) : null
   }
 
   # Grupos de roles: VENDEDOR, ALMACENERO, SUPERVISOR, REPARTIDOR, ADMIN
@@ -151,8 +161,19 @@ resource "aws_cognito_user_pool" "trabajadores" {
 
   account_recovery_setting {
     recovery_mechanism {
-      name     = "verified_email"
+      name     = var.worker_mfa_mode == "email" ? var.worker_account_recovery : "verified_email"
       priority = 1
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.worker_mfa_mode != "email" || trimspace(var.ses_sender_email) != ""
+      error_message = "MFA por correo requiere configurar y verificar ses_sender_email en SES."
+    }
+    precondition {
+      condition     = var.worker_mfa_mode != "email" || contains(["admin_only", "verified_phone_number"], var.worker_account_recovery)
+      error_message = "MFA por correo requiere elegir recuperacion admin_only o verified_phone_number."
     }
   }
 
