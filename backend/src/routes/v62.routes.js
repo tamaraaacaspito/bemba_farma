@@ -5,7 +5,6 @@ const express = require('express');
 const { auth, requireRol } = require('../middleware/authMiddleware');
 const { autenticarClienteWeb } = require('../middleware/clienteWebAuth');
 
-const productosController = require('../controllers/productosController');
 const pedidosWebController = require('../controllers/pedidosWebController');
 const despachoController = require('../controllers/despachoController');
 const clientesWebController = require('../controllers/clientesWebController');
@@ -19,8 +18,7 @@ const noImplementado = (caso) => (_req, res) =>
         caso
     });
 
-router.use('/publico', require('./productos'));
-router.get('/publico/catalogo/:id/ficha', productosController.obtenerLotes);
+router.use('/publico', require('./productos.public'));
 
 router.post('/clientes/registro', clientesWebController.registro);
 router.post('/clientes/login', clientesWebController.login);
@@ -67,7 +65,7 @@ router.use('/gestion/ia', require('./ia'));
 router.post('/gestion/inventario/ajustes', auth, requireRol('ADMIN'), kardexController.ajuste);
 router.get('/gestion/pedidos', auth, pedidosWebController.listar);
 router.post('/gestion/pedidos/:id/preparacion', auth, requireRol('ADMIN', 'ALMACEN'), despachoController.despacharPedido);
-router.patch('/gestion/delivery/:id/estado', auth, pedidosWebController.actualizarEstado);
+router.patch('/gestion/delivery/:id/estado', auth, requireRol('ADMIN', 'ALMACEN'), noImplementado('F16 iniciar traslado'));
 
 router.get('/gestion/delivery/asignadas', auth, noImplementado('F35 entregas asignadas'));
 router.get('/gestion/delivery/:id', auth, noImplementado('F15 consultar entrega'));
