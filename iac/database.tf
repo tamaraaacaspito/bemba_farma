@@ -14,6 +14,14 @@ resource "aws_secretsmanager_secret" "db_master" {
   recovery_window_in_days = 7
 
   tags = { Name = "${local.name}-secret-db-master" }
+
+  dynamic "replica" {
+    for_each = var.enable_dr_replicas ? [1] : []
+    content {
+      region     = "us-west-2"
+      kms_key_id = aws_kms_key.dr[0].arn
+    }
+  }
 }
 
 resource "aws_secretsmanager_secret_version" "db_master" {
@@ -38,6 +46,14 @@ resource "aws_secretsmanager_secret" "nubefact" {
   kms_key_id              = aws_kms_key.main.arn
   recovery_window_in_days = 7
   tags                    = { Name = "${local.name}-secret-nubefact" }
+
+  dynamic "replica" {
+    for_each = var.enable_dr_replicas ? [1] : []
+    content {
+      region     = "us-west-2"
+      kms_key_id = aws_kms_key.dr[0].arn
+    }
+  }
 }
 
 resource "aws_secretsmanager_secret_version" "nubefact" {
@@ -52,6 +68,14 @@ resource "aws_secretsmanager_secret" "payment_gateway" {
   kms_key_id              = aws_kms_key.main.arn
   recovery_window_in_days = 7
   tags                    = { Name = "${local.name}-secret-payment" }
+
+  dynamic "replica" {
+    for_each = var.enable_dr_replicas ? [1] : []
+    content {
+      region     = "us-west-2"
+      kms_key_id = aws_kms_key.dr[0].arn
+    }
+  }
 }
 
 resource "aws_secretsmanager_secret_version" "payment_gateway" {
@@ -66,6 +90,14 @@ resource "aws_secretsmanager_secret" "webhook_signing" {
   kms_key_id              = aws_kms_key.main.arn
   recovery_window_in_days = 7
   tags                    = { Name = "${local.name}-secret-webhook" }
+
+  dynamic "replica" {
+    for_each = var.enable_dr_replicas ? [1] : []
+    content {
+      region     = "us-west-2"
+      kms_key_id = aws_kms_key.dr[0].arn
+    }
+  }
 }
 
 resource "aws_secretsmanager_secret_version" "webhook_signing" {

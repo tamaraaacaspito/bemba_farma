@@ -228,7 +228,7 @@ variable "app_db_user" {
 }
 
 variable "enable_dr_replicas" {
-  description = "Habilita recursos DR en us-west-2 para RDS, S3, Backup y, si se configura remitente, SES. No habilita replicas de Cognito."
+  description = "Habilita recursos DR en us-west-2 para RDS, S3, Backup, Secrets Manager, ECR y, si se configura remitente, SES. No habilita replicas de Cognito."
   type        = bool
   default     = false
 }

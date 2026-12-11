@@ -24,6 +24,24 @@ resource "aws_ecr_repository" "app_01" {
   tags = { Name = local.app_name }
 }
 
+resource "aws_ecr_replication_configuration" "dr" {
+  count = var.enable_dr_replicas ? 1 : 0
+
+  replication_configuration {
+    rule {
+      destination {
+        region      = "us-west-2"
+        registry_id = local.account_id
+      }
+
+      repository_filter {
+        filter      = local.app_name
+        filter_type = "PREFIX_MATCH"
+      }
+    }
+  }
+}
+
 resource "aws_ecr_lifecycle_policy" "app_01" {
   repository = aws_ecr_repository.app_01.name
 

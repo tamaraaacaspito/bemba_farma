@@ -56,6 +56,14 @@ resource "aws_secretsmanager_secret" "cloudfront_signing" {
   description             = "Clave privada para firma de URLs CloudFront, cargada fuera de Terraform"
   kms_key_id              = aws_kms_key.main.arn
   recovery_window_in_days = 30
+
+  dynamic "replica" {
+    for_each = var.enable_dr_replicas ? [1] : []
+    content {
+      region     = "us-west-2"
+      kms_key_id = aws_kms_key.dr[0].arn
+    }
+  }
 }
 # La funcion transforma solo rutas web sin extension; nunca intercepta documentos.
 resource "aws_cloudfront_function" "spa_rewrite" {
