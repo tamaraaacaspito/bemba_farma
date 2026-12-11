@@ -96,7 +96,7 @@ resource "aws_cloudfront_distribution" "main" {
   is_ipv6_enabled     = true
   comment             = "BembaFarma V3 — distribución única con múltiples behaviors"
   default_root_object = "index.html"
-  price_class         = "PriceClass_100"  # US + Europa + Asia (candidato)
+  price_class         = "PriceClass_100" # US + Europa + Asia (candidato)
 
   # WAF Global (Checkov CKV2_AWS_86)
   web_acl_id = aws_wafv2_web_acl.global.arn
@@ -135,7 +135,7 @@ resource "aws_cloudfront_distribution" "main" {
 
   default_cache_behavior {
     target_origin_id       = "s3-web-ecommerce"
-    viewer_protocol_policy = "redirect-to-https"   # Checkov CKV_AWS_86
+    viewer_protocol_policy = "redirect-to-https" # Checkov CKV_AWS_86
     allowed_methods        = ["GET", "HEAD", "OPTIONS"]
     cached_methods         = ["GET", "HEAD"]
     compress               = true

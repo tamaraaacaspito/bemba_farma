@@ -74,9 +74,9 @@ resource "aws_cognito_user_pool_client" "clientes_web" {
   supported_identity_providers = ["COGNITO"]
 
   # Tiempos de expiración
-  access_token_validity  = 1    # hora
-  id_token_validity      = 1    # hora
-  refresh_token_validity = 30   # días
+  access_token_validity  = 1  # hora
+  id_token_validity      = 1  # hora
+  refresh_token_validity = 30 # días
 
   token_validity_units {
     access_token  = "hours"
@@ -179,9 +179,9 @@ resource "aws_cognito_user_pool_client" "trabajadores_web" {
   supported_identity_providers = ["COGNITO"]
 
   # Tiempos cortos para trabajadores internos (30-60 min acorta ventana tras baja F39)
-  access_token_validity  = 60   # minutos
-  id_token_validity      = 60   # minutos
-  refresh_token_validity = 1    # día
+  access_token_validity  = 60 # minutos
+  id_token_validity      = 60 # minutos
+  refresh_token_validity = 1  # día
 
   token_validity_units {
     access_token  = "minutes"

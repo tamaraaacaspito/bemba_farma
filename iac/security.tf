@@ -140,7 +140,7 @@ data "aws_iam_policy_document" "kms_key_policy" {
 resource "aws_kms_key" "main" {
   description             = "${local.name} KMS Customer Managed Key"
   deletion_window_in_days = 30
-  enable_key_rotation     = true       # Checkov CKV_AWS_7
+  enable_key_rotation     = true # Checkov CKV_AWS_7
   policy                  = data.aws_iam_policy_document.kms_key_policy.json
   tags                    = { Name = "${local.name}-kms-key" }
 }
@@ -609,10 +609,10 @@ resource "aws_cloudtrail" "main" {
   name                          = "${local.name}-trail"
   s3_bucket_name                = aws_s3_bucket.logs.id
   s3_key_prefix                 = "cloudtrail"
-  include_global_service_events = true  # Checkov CKV_AWS_67
-  is_multi_region_trail         = true  # Checkov CKV_AWS_67
-  enable_log_file_validation    = true  # Checkov CKV_AWS_36
-  kms_key_id                    = aws_kms_key.main.arn  # Checkov CKV_AWS_35
+  include_global_service_events = true                 # Checkov CKV_AWS_67
+  is_multi_region_trail         = true                 # Checkov CKV_AWS_67
+  enable_log_file_validation    = true                 # Checkov CKV_AWS_36
+  kms_key_id                    = aws_kms_key.main.arn # Checkov CKV_AWS_35
 
   cloud_watch_logs_group_arn = "${aws_cloudwatch_log_group.cloudtrail.arn}:*"
   cloud_watch_logs_role_arn  = aws_iam_role.cloudtrail.arn
