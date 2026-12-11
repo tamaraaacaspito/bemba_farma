@@ -33,6 +33,24 @@ resource "aws_cloudwatch_metric_alarm" "dlq_comprobantes" {
   }
 }
 
+resource "aws_cloudwatch_metric_alarm" "dlq_scheduler_delivery" {
+  alarm_name          = "${local.name}-dlq-scheduler-delivery-alarm"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "ApproximateNumberOfMessagesVisible"
+  namespace           = "AWS/SQS"
+  period              = 300
+  statistic           = "Sum"
+  threshold           = 0
+  alarm_description   = "Alerta si Scheduler no pudo entregar un evento a Lambda"
+  actions_enabled     = true
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+
+  dimensions = {
+    QueueName = aws_sqs_queue.scheduler_delivery_dlq.name
+  }
+}
+
 resource "aws_cloudwatch_metric_alarm" "dlq_notificaciones" {
   alarm_name          = "${local.name}-dlq-notificaciones-alarm"
   comparison_operator = "GreaterThanThreshold"

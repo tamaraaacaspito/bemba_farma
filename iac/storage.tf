@@ -657,6 +657,15 @@ data "aws_iam_policy_document" "docs_bucket" {
 
 # ─── SQS — q-comprobantes (L19, batch=1, fiscalidad única) ───────────────────
 
+# Eventos que Scheduler no pudo entregar a su destino Lambda. No mezclar con
+# las DLQ de ejecucion asincrona ni con las colas de procesamiento.
+resource "aws_sqs_queue" "scheduler_delivery_dlq" {
+  name                      = "${local.name}-scheduler-delivery-dlq"
+  message_retention_seconds = 1209600 # 14 dias
+  kms_master_key_id         = aws_kms_key.main.arn
+  tags                      = { Name = "${local.name}-scheduler-delivery-dlq" }
+}
+
 resource "aws_sqs_queue" "comprobantes_dlq" {
   name                      = "${local.name}-q-comprobantes-dlq"
   message_retention_seconds = 1209600 # 14 días
