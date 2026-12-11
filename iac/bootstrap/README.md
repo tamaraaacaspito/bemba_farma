@@ -2,7 +2,7 @@
 
 Configuración Terraform **independiente** del stack principal (`iac/`) encargada de aprovisionar el bucket S3 de estado remoto, su clave KMS, los logs de acceso y la replicación cross-region opcional hacia `us-west-2`.
 
-> **Nota sobre correspondencia con el diagrama:** En el repositorio local no existe `BEMBAV6-12.excalidraw`; la referencia verificada corresponde a `BEMBAV6.9.excalidraw` y a `iac/AUDITORIA-IAC-V6.md` (que mapea la versión V6-12). El diagrama especifica explícitamente: *"Terraform state en S3 versionado con bloqueo; copia recuperable en us-west-2. No destruir infraestructura ni revertir datos automáticamente para rollback de código."* Por tanto, la replicación del estado **no** se trata como una excepción manual, sino como una capacidad automatizada de producción (S3 CRR) controlada por `enable_state_replication`.
+> **Correspondencia verificada con `BEMBAV6-12.excalidraw`:** El panel `01 / CI/CD` del diagrama establece textualmente: *"Terraform state en S3 versionado con bloqueo; copia recuperable en us-west-2. No destruir infraestructura ni revertir datos automáticamente para rollback de código."* Por tanto, la replicación del estado **no** se trata como una excepción manual, sino como una capacidad automatizada de producción (S3 CRR) controlada por `enable_state_replication`.
 
 ---
 

@@ -1,7 +1,7 @@
 # Correspondencia del diagrama BEMBAV6-12 con Terraform (`iac/`)
 
 Base de comparación: `7a61e98` (`feat/v6-alineacion-final`, que integra PR #14 `6ff5bea`) + commits de alineación en `feat/v6-alineacion-iac`.
-**Nota de trazabilidad:** El archivo `BEMBAV6-12.excalidraw` no reside en este repositorio local (la auditoría original tomó la copia externa `C:/Users/diego/OneDrive/Escritorio/Bembafarma/BEMBAV6-12.excalidraw` y la última copia `.excalidraw` revisada localmente corresponde a `BEMBAV6.9.excalidraw`). `[P]` indica propuesta y `[V]` validación pendiente en el diagrama. La comparación es estática y no demuestra el estado activo en AWS ni la funcionalidad de negocio de la aplicación.
+**Fuente verificada directamente:** `BEMBAV6-12.excalidraw` (1.039 elementos de texto distribuidos en las láminas de arquitectura, seguridad/redes, operación/continuidad y flujos funcionales). `[P]` indica propuesta cuantitativa, `[D]` decisión de negocio por ratificar y `[V]` validación pendiente en el diagrama. La comparación es estática y no demuestra el estado activo en AWS ni la funcionalidad de negocio de la aplicación.
 
 ---
 
@@ -25,7 +25,7 @@ Base de comparación: `7a61e98` (`feat/v6-alineacion-final`, que integra PR #14 
 | Seguridad estática IaC (Checkov) | `iac/.checkov.yaml`, `iac/CHECKOV.md`, `iac/cicd/checkov-ci.proposed.yml`, `iac/tests/checkov-proposal.test.js` | **Propuesta documentada en esta rama (sin ejecución local):** Checkov no está instalado localmente; no se ejecutó el escaneo ni se fabricó una baseline automática. Se documentaron las 5 excepciones `#checkov:skip` existentes (4 de diseño/FinOps + 1 deuda temporal `CKV_AWS_91` para access logs del ALB) y el flujo de triaje previo a activar baseline en CI. |
 | DR 2–3/5: SQL, S3 CRR, Backup, ECR y Secrets Manager | `iac/database.tf`, `iac/storage.tf`, `iac/backup.tf`, `iac/ecs.tf`, `iac/security.tf`, `iac/*.tfvars.example` | Alineado en código para `enable_dr_replicas = true`: réplica RDS DR, S3 CRR selectivo, Backup vault/copia DR, replicación ECR hacia `us-west-2` y réplicas de Secrets Manager en `us-west-2` (más SES DR si hay remitente). Pendiente: pruebas de failover/restauración reales y valores reales de secretos. |
 | Operación 4/5: CloudWatch, SNS, CloudTrail y alarmas | `iac/observability.tf`, `iac/security.tf`, `iac/network.tf` | Alineado en métricas de plataforma (ECS, ALB, RDS, Redis, réplica DR, edad/mensajes de colas SQS, ausencia de jobs Scheduler, errores y throttles de las 8 Lambdas, CloudTrail multirregión). Pendiente: métricas de negocio emitidas por `APP-01` y access logs del ALB interno (`CKV_AWS_91`). |
-| Capacidad 5/5: ECS, RDS Proxy y Lambda | `iac/variables.tf`, `iac/ecs.tf`, `iac/database.tf`, `iac/compute.tf`, `iac/production.tfvars.example` | Alineado en código: ECS autoscaling CPU 60% con techo de rolling update `ecs_deployment_maximum_percent = 150`, RDS Proxy con tope `max_connections_percent = 70`, memoria/timeout y concurrencia reservada por Lambda (`sum <= 100` en Lambdas SQL). Pendiente: pruebas de carga reales. |
+| Capacidad 5/5: ECS, RDS Proxy y Lambda | `iac/variables.tf`, `iac/ecs.tf`, `iac/database.tf`, `iac/compute.tf`, `iac/production.tfvars.example` | Alineado en código: ECS autoscaling CPU 60% (`min 2 / base 18 / pico 48` en prod) con techo de rolling update configurable (`150%` en `dev` para 2 tareas; `125%` en `prod`, donde el diagrama exige `desired ≥ 4` durante despliegue para mantener `minHealthy 100%`), RDS Proxy con tope `max_connections_percent = 70` (280 sobre 400 en `db.r6g.xlarge`), memoria/timeout y concurrencia reservada por Lambda (`sum <= 100` en Lambdas SQL + `30` en L04 sin SQL). Pendiente: pruebas de carga reales N-1. |
 
 ---
 
@@ -87,5 +87,4 @@ Base de comparación: `7a61e98` (`feat/v6-alineacion-final`, que integra PR #14 
 2. Habilitar **access logs del ALB interno** (`CKV_AWS_91` en `iac/ecs.tf`) agregando la policy de ELB Logging al bucket de logs.
 3. Activar en `.github/workflows/` el flujo propuesto en `iac/cicd/app01-build-and-deploy.proposed.yml` con GitHub Environments protegidos por aprobadores.
 4. Sustituir los handlers placeholder de `iac/lambdas/l01..l08/index.py` y la imagen smoke test de `APP-01` por código productivo y digest ECR real.
-5. Verificar en AWS real: transición MFA `email` + SES en ambas regiones, soporte futuro de Cognito MRR (`#48227`), Route 53/ACM si se define dominio, separación de usuarios SQL para `bemba_jobs`, y pruebas de failover DR.
-6. Confirmar manualmente los últimos detalles contra `BEMBAV6-12.excalidraw` (archivo no presente en este workspace local).
+5. Verificar en AWS real: transición MFA `email` + SES en ambas regiones, soporte futuro de Cognito MRR (`#48227`) y WAF regional DR `[V]`, Route 53/ACM si se define dominio, separación de usuarios SQL para `bemba_jobs`, métricas de negocio (`p95`, pagos >30 min, fiscal >15 min), y pruebas de carga N-1 / failover DR.
