@@ -17,6 +17,11 @@ jobs:
     if: github.ref == 'refs/heads/development' && inputs.confirm_deploy
     runs-on: ubuntu-latest
     environment: dev
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      TF_VAR_db_password: ${{ secrets.TF_VAR_db_password }}
+      TF_VAR_enable_deletion_protection: "false"
     steps:
       - uses: actions/checkout@v4
 
@@ -26,10 +31,19 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
 
       - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+
+      - name: Verificar secreto de base de datos
+        run: |
+          if [ -z "$TF_VAR_db_password" ]; then
+            echo "Falta el secreto TF_VAR_db_password en el entorno dev."
+            exit 1
+          fi
 
       - name: Init
         run: >
-          terraform -chdir=iac init
+          terraform -chdir=iac init -input=false
           -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
           -backend-config="key=lab09/dev/terraform.tfstate"
           -backend-config="region=${{ vars.AWS_REGION }}"
@@ -40,7 +54,7 @@ jobs:
         run: terraform -chdir=iac validate
 
       - name: Plan
-        run: terraform -chdir=iac plan
+        run: terraform -chdir=iac plan -input=false -out=tfplan
 
       - name: Apply
-        run: terraform -chdir=iac apply -auto-approve
+        run: terraform -chdir=iac apply -input=false -auto-approve tfplan
