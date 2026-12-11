@@ -502,7 +502,7 @@ data "aws_iam_policy_document" "redis_connect_lambda" {
 }
 
 resource "aws_iam_role_policy" "redis_connect_lambda" {
-  for_each = toset(["pagos", "jobs"])
+  for_each = toset(["pagos", "l05", "l07"])
 
   name   = "${local.name}-redis-connect"
   role   = aws_iam_role.lambda[each.key].id
