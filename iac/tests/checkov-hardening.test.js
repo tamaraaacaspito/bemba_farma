@@ -14,9 +14,10 @@ const observability = read('observability.tf');
 const security = read('security.tf');
 const storage = read('storage.tf');
 
-test('RDS enables IAM database authentication and Postgres query logging parameter group', () => {
+test('RDS enables IAM database authentication, TLS in transit, and Postgres query logging parameter group', () => {
   assert.match(database, /iam_database_authentication_enabled\s*=\s*true/);
   assert.match(database, /resource\s+"aws_db_parameter_group"\s+"main"[\s\S]*?name\s*=\s*"log_statement"/);
+  assert.match(database, /resource\s+"aws_db_parameter_group"\s+"main"[\s\S]*?name\s*=\s*"rds\.force_ssl"[\s\S]*?value\s*=\s*"1"/);
   assert.match(database, /parameter_group_name\s*=\s*aws_db_parameter_group\.main\.name/);
 });
 

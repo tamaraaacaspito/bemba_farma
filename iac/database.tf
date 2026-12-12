@@ -122,7 +122,7 @@ resource "aws_db_subnet_group" "main" {
 resource "aws_db_parameter_group" "main" {
   name        = "${local.name}-postgres16-params"
   family      = "postgres16"
-  description = "Parametros PostgreSQL 16 con auditoria de consultas (CKV2_AWS_30)"
+  description = "Parametros PostgreSQL 16 con auditoria de consultas (CKV2_AWS_30) y TLS obligatorio (CKV2_AWS_69)"
 
   parameter {
     name  = "log_statement"
@@ -132,6 +132,11 @@ resource "aws_db_parameter_group" "main" {
   parameter {
     name  = "log_min_duration_statement"
     value = "1000"
+  }
+
+  parameter {
+    name  = "rds.force_ssl"
+    value = "1"
   }
 
   tags = { Name = "${local.name}-postgres16-params" }
