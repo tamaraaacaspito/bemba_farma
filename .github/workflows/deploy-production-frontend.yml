@@ -1,28 +1,89 @@
-name: Deploy Production - Frontend React
+name: Deploy Production - Frontends SPA (prod)
 
-run-name: ${{ github.actor }} - Desplegando Frontend a Producción
+run-name: ${{ github.actor }} - Desplegando SPAs a Producción
 
 on:
-  workflow_run:
-    workflows: ["CI - Frontend React"]
-    types:
-      - completed
-    branches:
-      - main
+  workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: Confirmar despliegue de ambas SPAs en produccion (requiere aprobacion)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: frontend-prod
+  cancel-in-progress: false
 
 jobs:
-  desplegar-frontend-prod:
+  desplegar-frontends-prod:
+    name: Compilar y publicar SPAs (/ y /interno/) en S3 + CloudFront (prod)
+    if: github.ref == 'refs/heads/main' && inputs.confirm_deploy
     runs-on: ubuntu-latest
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    # Configurar Required Reviewers en GitHub Environment "prod"
+    environment: prod
     steps:
       - name: Checkout del repositorio
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
 
-      - name: Compilar versión final
-        run: echo "Construyendo paquete final de React."
+      - name: Configurar credenciales AWS mediante OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Publicar en S3 Producción
-        run: echo "Publicando archivos finales en S3 y distribución CloudFront de Producción."
+      - name: Instalar Terraform para leer outputs del stack prod
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
 
-      - name: Finalizar entrega
-        run: echo "Despliegue finalizado exitosamente y registrado."
+      - name: Leer buckets S3 y CloudFront desde el estado remoto prod
+        id: tf_out
+        run: |
+          terraform -chdir=iac init -input=false \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=bembafarma/prod/terraform.tfstate" \
+            -backend-config="region=${{ vars.AWS_REGION }}" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+          echo "web_ecommerce_bucket=$(terraform -chdir=iac output -raw s3_web_ecommerce_bucket)" >> "$GITHUB_OUTPUT"
+          echo "web_interno_bucket=$(terraform -chdir=iac output -raw s3_web_interno_bucket)" >> "$GITHUB_OUTPUT"
+          echo "cloudfront_distribution_id=$(terraform -chdir=iac output -raw cloudfront_distribution_id)" >> "$GITHUB_OUTPUT"
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Compilar SPA interna (/interno/)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Compilar SPA e-commerce (/)
+        working-directory: web-ecommerce
+        run: |
+          npm ci
+          npm run build
+
+      - name: Publicar SPA e-commerce en raiz de S3 (/)
+        run: >
+          aws s3 sync web-ecommerce/dist/
+          "s3://${{ steps.tf_out.outputs.web_ecommerce_bucket }}/"
+          --delete
+
+      - name: Publicar SPA interna en prefijo /interno/ de S3
+        run: >
+          aws s3 sync frontend/dist/
+          "s3://${{ steps.tf_out.outputs.web_interno_bucket }}/interno/"
+          --delete
+
+      - name: Invalidar cache de CloudFront
+        run: >
+          aws cloudfront create-invalidation
+          --distribution-id "${{ steps.tf_out.outputs.cloudfront_distribution_id }}"
+          --paths "/*"

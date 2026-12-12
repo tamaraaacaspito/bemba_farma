@@ -1,0 +1,91 @@
+name: CI - IaC Terraform y Checkov
+
+run-name: ${{ github.actor }} - Validando IaC (Terraform + Tests + Checkov)
+
+on:
+  push:
+    branches:
+      - 'feat/**'
+      - 'feature/**'
+      - 'fix/**'
+      - development
+      - main
+    paths:
+      - 'iac/**'
+      - 'frontend/**'
+      - 'web-ecommerce/**'
+      - '.github/workflows/**'
+  pull_request:
+    branches:
+      - development
+      - main
+      - 'feat/**'
+    paths:
+      - 'iac/**'
+      - 'frontend/**'
+      - 'web-ecommerce/**'
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  terraform-and-tests:
+    name: Terraform fmt, validate y pruebas locales IaC
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+
+      - name: Verificar formato Terraform recursivo (iac/)
+        run: terraform -chdir=iac fmt -check -recursive
+
+      - name: Validar configuracion principal (iac/)
+        run: |
+          terraform -chdir=iac init -backend=false -input=false
+          terraform -chdir=iac validate
+
+      - name: Validar configuracion bootstrap (iac/bootstrap/)
+        run: |
+          terraform -chdir=iac/bootstrap init -backend=false -input=false
+          terraform -chdir=iac/bootstrap validate
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Ejecutar pruebas locales de contratos IaC
+        run: node --test iac/tests/*.test.js
+
+  checkov-iac:
+    name: Analisis estatico de seguridad IaC (Checkov)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ejecutar Checkov sobre iac/ (falla ante hallazgos nuevos)
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: iac
+          framework: terraform
+          config_file: iac/.checkov.yaml
+          # Descomentar cuando iac/.checkov.baseline sea aprobada tras triaje manual:
+          # baseline: iac/.checkov.baseline
+          output_format: cli,sarif
+          output_file_path: console,checkov-results.sarif
+          soft_fail: false
+
+      - name: Subir resultados SARIF a GitHub Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: checkov-results.sarif
+          category: checkov-iac
