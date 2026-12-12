@@ -228,7 +228,6 @@ resource "aws_iam_role_policy" "app_01_task" {
   policy = data.aws_iam_policy_document.app01_task.json
 }
 
-#checkov:skip=CKV_AWS_91:Access logs del ALB pendientes de policy del bucket en PR5
 resource "aws_lb" "internal" {
   name                       = "${local.name}-alb-int"
   internal                   = true
@@ -239,6 +238,14 @@ resource "aws_lb" "internal" {
   drop_invalid_header_fields = true
   desync_mitigation_mode     = "defensive"
   idle_timeout               = 60
+
+  access_logs {
+    bucket  = aws_s3_bucket.alb_logs.id
+    prefix  = "alb-int"
+    enabled = true
+  }
+
+  depends_on = [aws_s3_bucket_policy.alb_logs]
 
   tags = { Name = "${local.name}-alb-int" }
 }
