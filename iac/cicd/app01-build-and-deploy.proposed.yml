@@ -106,6 +106,7 @@ jobs:
     env:
       TF_IN_AUTOMATION: "true"
       TF_INPUT: "false"
+      TF_VAR_aws_region: ${{ vars.AWS_REGION }}
       TF_VAR_db_password: ${{ secrets.TF_VAR_db_password }}
     steps:
       - name: Checkout
@@ -176,6 +177,7 @@ jobs:
     env:
       TF_IN_AUTOMATION: "true"
       TF_INPUT: "false"
+      TF_VAR_aws_region: ${{ vars.AWS_REGION }}
       TF_VAR_db_password: ${{ secrets.TF_VAR_db_password }}
     steps:
       - name: Checkout

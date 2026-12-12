@@ -46,6 +46,7 @@ test('backend deploy workflows use ARM64 immutable digest, separate plan/apply, 
   for (const file of ['deploy-staging-backend.yml', 'deploy-production-backend.yml']) {
     const wf = readWorkflow(file);
     assert.match(wf, /workflow_dispatch:/, file);
+    assert.match(wf, /TF_VAR_aws_region:\s*\$\{\{\s*vars\.AWS_REGION\s*\}\}/, file);
     assert.match(wf, /concurrency:/, file);
     assert.match(wf, /platforms:\s*linux\/arm64/, file);
     assert.match(wf, /\^sha256:\[a-f0-9\]\{64\}\$/, file);
