@@ -75,3 +75,17 @@ test('frontend deploy workflows publish web-ecommerce to / and frontend to /inte
     assert.match(wf, /cloudfront_distribution_id/, file);
   }
 });
+
+test('destroy.yml supports dev and prod safely and iac/production.tfvars exists', () => {
+  const destroy = readWorkflow('destroy.yml');
+  const prodDeploy = readWorkflow('deploy-production-backend.yml');
+  const prodVarsPath = path.join(repoRoot, 'iac', 'production.tfvars');
+
+  assert.ok(fs.existsSync(prodVarsPath), 'Missing iac/production.tfvars');
+  assert.match(prodDeploy, /TF_VAR_ses_sender_email:\s*\$\{\{\s*vars\.SES_SENDER_EMAIL\s*\}\}/);
+  assert.match(destroy, /DESTROY PROD/);
+  assert.match(destroy, /bembafarma\/prod\/terraform\.tfstate/);
+  assert.match(destroy, /-var="enable_deletion_protection=false"/);
+  assert.match(destroy, /terraform -chdir=iac apply -input=false -auto-approve/);
+  assert.match(destroy, /terraform -chdir=iac destroy -input=false -auto-approve/);
+});

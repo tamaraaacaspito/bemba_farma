@@ -1,56 +1,109 @@
 name: destroy
 
+run-name: ${{ github.actor }} - Destruyendo infraestructura (${{ inputs.environment }})
+
 on:
   workflow_dispatch:
     inputs:
+      environment:
+        description: Entorno a destruir (dev o prod)
+        required: true
+        type: choice
+        default: dev
+        options:
+          - dev
+          - prod
       confirm_destroy:
-        description: Confirmar destrucción de la infraestructura de staging
+        description: Confirmar destruccion de la infraestructura del entorno elegido
         type: boolean
         default: false
+      confirm_prod_text:
+        description: Solo para prod. Escribir exactamente DESTROY PROD para habilitar el borrado
+        type: string
+        default: ""
 
 permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: terraform-${{ inputs.environment }}
+  cancel-in-progress: false
+
 jobs:
   destroy:
-    if: inputs.confirm_destroy
+    if: inputs.confirm_destroy && (inputs.environment == 'dev' || (inputs.environment == 'prod' && inputs.confirm_prod_text == 'DESTROY PROD'))
     runs-on: ubuntu-latest
-    environment: dev
+    environment: ${{ inputs.environment }}
     env:
       TF_IN_AUTOMATION: "true"
       TF_INPUT: "false"
       TF_VAR_db_password: ${{ secrets.TF_VAR_db_password }}
+      TF_VAR_ses_sender_email: ${{ vars.SES_SENDER_EMAIL }}
       TF_VAR_enable_deletion_protection: "false"
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
 
-      - name: Configurar credenciales de AWS
+      - name: Configurar credenciales de AWS via OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - uses: hashicorp/setup-terraform@v3
+      - name: Instalar Terraform
+        uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.10.5
 
-      - name: Verificar secreto de base de datos
+      - name: Verificar secreto de base de datos y perfil
+        shell: bash
         run: |
           if [ -z "$TF_VAR_db_password" ]; then
-            echo "Falta el secreto TF_VAR_db_password en el entorno dev."
+            echo "Falta el secreto TF_VAR_db_password en el entorno ${{ inputs.environment }}."
+            exit 1
+          fi
+          if [ "${{ inputs.environment }}" = "prod" ] && [ ! -f iac/production.tfvars ]; then
+            echo "Falta iac/production.tfvars para destruir prod."
             exit 1
           fi
 
-      - name: Init
+      - name: Preparar Lambda Layer pg8000 (requerido por archive_file)
+        run: |
+          python3 -m pip install --no-compile --upgrade \
+            -r iac/lambdas/layers/pg8000/requirements.txt \
+            -t iac/lambdas/layers/pg8000/python
+
+      - name: Init (backend remoto con lockfile nativo S3)
+        shell: bash
+        run: |
+          if [ "${{ inputs.environment }}" = "prod" ]; then
+            STATE_KEY="bembafarma/prod/terraform.tfstate"
+          else
+            STATE_KEY="lab09/dev/terraform.tfstate"
+          fi
+          terraform -chdir=iac init -input=false \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=${STATE_KEY}" \
+            -backend-config="region=${{ vars.AWS_REGION }}" \
+            -backend-config="encrypt=true" \
+            -backend-config="kms_key_id=${{ vars.TF_STATE_KMS_KEY_ARN }}" \
+            -backend-config="use_lockfile=true"
+
+      - name: Desactivar proteccion contra borrado antes de destruir (solo prod)
+        if: inputs.environment == 'prod'
         run: >
-          terraform -chdir=iac init -input=false
-          -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
-          -backend-config="key=lab09/dev/terraform.tfstate"
-          -backend-config="region=${{ vars.AWS_REGION }}"
-          -backend-config="encrypt=true"
-          -backend-config="kms_key_id=${{ vars.TF_STATE_KMS_KEY_ARN }}"
-          -backend-config="use_lockfile=true"
+          terraform -chdir=iac apply -input=false -auto-approve
+          -var-file="production.tfvars"
+          -var="enable_deletion_protection=false"
 
       - name: Destroy
-        run: terraform -chdir=iac destroy -input=false -auto-approve
+        shell: bash
+        run: |
+          if [ "${{ inputs.environment }}" = "prod" ]; then
+            terraform -chdir=iac destroy -input=false -auto-approve \
+              -var-file="production.tfvars" \
+              -var="enable_deletion_protection=false"
+          else
+            terraform -chdir=iac destroy -input=false -auto-approve
+          fi
