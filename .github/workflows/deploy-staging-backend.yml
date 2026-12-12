@@ -157,12 +157,14 @@ jobs:
           fi
           terraform -chdir=iac show -no-color tfplan > iac/tfplan.txt
 
+      - name: Guardar plan binario cifrado en el bucket de estado
+        run: aws s3 cp iac/tfplan "s3://${{ vars.TF_STATE_BUCKET }}/plans/dev/${{ github.run_id }}/tfplan" --sse aws:kms --sse-kms-key-id "${{ vars.TF_STATE_KMS_KEY_ARN }}"
+
       - name: Subir artefacto tfplan y paquetes ZIP construidos
         uses: actions/upload-artifact@v4
         with:
           name: tfplan-dev-${{ github.run_id }}
           path: |
-            iac/tfplan
             iac/tfplan.txt
             iac/.build/**
           retention-days: 5
@@ -198,6 +200,9 @@ jobs:
         with:
           name: tfplan-dev-${{ github.run_id }}
           path: iac
+
+      - name: Descargar plan binario cifrado del bucket de estado
+        run: aws s3 cp "s3://${{ vars.TF_STATE_BUCKET }}/plans/dev/${{ github.run_id }}/tfplan" iac/tfplan
 
       - name: Init
         run: >
