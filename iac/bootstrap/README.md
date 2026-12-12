@@ -40,16 +40,16 @@ Este módulo **no declara** `backend "s3"` para evitar una dependencia circular 
 
 | Entorno | `enable_state_replication` | `enable_deletion_protection` | Comportamiento |
 | --- | --- | --- | --- |
-| **Demo / `dev`** | `false` (default) | `true` (o `false` solo si se destruirá un sandbox) | Crea únicamente el bucket primario, logs y KMS en `us-east-1`. Sin costo ni recursos DR adicionales. |
-| **Producción (`prod`)** | `true` | `true` | Crea además `aws_kms_key.tfstate_dr`, `aws_s3_bucket.tfstate_dr`, `aws_s3_bucket.tfstate_dr_logs`, rol IAM de replicación (`tfstate-crr-role`) y regla S3 CRR desde `us-east-1` hacia `us-west-2` con `sse_kms_encrypted_objects = Enabled` y `delete_marker_replication = Disabled`. |
+| **Demo / `dev`** | `false` (default) | `true` (o `false` solo si se destruirá un sandbox) | Crea únicamente el bucket primario, logs y KMS en `us-east-2`. Sin costo ni recursos DR adicionales. |
+| **Producción (`prod`)** | `true` | `true` | Crea además `aws_kms_key.tfstate_dr`, `aws_s3_bucket.tfstate_dr`, `aws_s3_bucket.tfstate_dr_logs`, rol IAM de replicación (`tfstate-crr-role`) y regla S3 CRR desde `us-east-2` hacia `us-west-2` con `sse_kms_encrypted_objects = Enabled` y `delete_marker_replication = Disabled`. |
 
-La opción `delete_marker_replication = Disabled` protege intencionalmente la copia de `us-west-2`: un borrado accidental del objeto de estado en `us-east-1` no borra la copia recuperable en DR.
+La opción `delete_marker_replication = Disabled` protege intencionalmente la copia de `us-west-2`: un borrado accidental del objeto de estado en `us-east-2` no borra la copia recuperable en DR.
 
 ---
 
 ## 4. Procedimiento de recuperación del estado en la región secundaria (`us-west-2`)
 
-En caso de indisponibilidad prolongada de `us-east-1` durante un escenario de DR:
+En caso de indisponibilidad prolongada de `us-east-2` durante un escenario de DR:
 
 1. **Verificar integridad en `us-west-2`:** confirmar en el bucket réplica (`<state_bucket_name>-dr`) la última versión replicada de `<prefix>/<env>/terraform.tfstate` y verificar que no exista un archivo `.tflock` huérfano activo.
 2. **Preparar configuración de backend DR:** generar un archivo `backend-dr.hcl` apuntando a la copia en `us-west-2`:

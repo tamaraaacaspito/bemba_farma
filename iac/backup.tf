@@ -1,6 +1,6 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # iac/backup.tf  —  BembaFarma V6.2
-# AWS Backup de RDS, DynamoDB y S3 docs: vault primario (us-east-1) y copia al
+# AWS Backup de RDS, DynamoDB y S3 docs: vault primario (us-east-2) y copia al
 # vault secundario (us-west-2) solo cuando var.enable_dr_replicas = true.
 # Los objetos en DEEP_ARCHIVE no los respalda AWS Backup.
 # ─────────────────────────────────────────────────────────────────────────────
