@@ -47,4 +47,38 @@ const crear = async (req, res, next) => {
     }
 };
 
-module.exports = { listar, crear };
+const actualizar = async (req, res, next) => {
+    try {
+        const proveedor = await Proveedor.findByPk(req.params.id);
+        if (!proveedor) {
+            return res.status(404).json({ error: 'Proveedor no encontrado.' });
+        }
+
+        const { ruc, razon_social, direccion, telefono, email } = req.body;
+
+        if (razon_social !== undefined && !String(razon_social).trim()) {
+            return res.status(400).json({ error: 'La razón social no puede estar vacía.' });
+        }
+
+        if (ruc !== undefined && ruc !== proveedor.ruc) {
+            const existe = await Proveedor.findOne({ where: { ruc } });
+            if (existe) {
+                return res.status(409).json({ error: `Ya existe un proveedor con RUC ${ruc}.` });
+            }
+        }
+
+        const cambios = {};
+        if (ruc !== undefined) cambios.ruc = ruc;
+        if (razon_social !== undefined) cambios.razon_social = razon_social;
+        if (direccion !== undefined) cambios.direccion = direccion || null;
+        if (telefono !== undefined) cambios.telefono = telefono || null;
+        if (email !== undefined) cambios.email = email || null;
+
+        await proveedor.update(cambios);
+        return res.json({ data: proveedor });
+    } catch (error) {
+        next(error);
+    }
+};
+
+module.exports = { listar, crear, actualizar };

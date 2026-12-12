@@ -462,7 +462,7 @@ export default function Inventario() {
                                 </select>
                                 {isAdmin() && (
                                     <button 
-                                        onClick={() => window.location.href='/kardex'}
+                                        onClick={() => { window.location.href = `${import.meta.env.BASE_URL}kardex`; }}
                                         className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-indigo-600 text-white font-semibold rounded-xl shadow-sm hover:bg-indigo-700 hover:shadow transition-all focus:ring-4 focus:ring-indigo-100 whitespace-nowrap"
                                     >
                                         <Plus size={18} /> Registrar Lote

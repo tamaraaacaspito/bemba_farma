@@ -12,6 +12,11 @@ const { auth, requireRol } = require('../middleware/authMiddleware');
 
 router.use(auth);
 
+router.get('/', (_req, res) => res.status(501).json({
+    error: 'Caso de uso aun no implementado en APP-01',
+    caso: 'F19 consultar reportes'
+}));
+
 // Nuevos Endpoints de Reportes
 router.get('/stock-valorizado', requireRol('ADMIN', 'ALMACEN'), stockValorizado);
 router.get('/caducidad', requireRol('ADMIN', 'ALMACEN'), reporteCaducidad);

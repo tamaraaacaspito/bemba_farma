@@ -1,44 +1,37 @@
 'use strict';
-/**
- * src/config/swagger.js
- * Configuración de Swagger UI y swagger-jsdoc para documentación de la API.
- * Disponible en: GET /api/docs  (solo en NODE_ENV=development)
- */
 
-const swaggerJsdoc       = require('swagger-jsdoc');
-const swaggerUi          = require('swagger-ui-express');
-const path               = require('path');
+const swaggerJsdoc = require('swagger-jsdoc');
+const swaggerUi = require('swagger-ui-express');
+const path = require('path');
 
 const opciones = {
     definition: {
         openapi: '3.0.0',
         info: {
-            title      : 'Droguería EKA — API REST',
-            version    : '1.0.0',
-            description: 'Sistema de Gestión de Inventarios para Droguería EKA S.A.C. · Tesis SENATI 2026',
-            contact    : {
-                name : 'Equipo EKA · Deniss Figueroa / Tamara Solano',
-                email: 'admin@drogueria-eka.com'
+            title: 'BembaFarma — API REST',
+            version: '1.0.0',
+            description: 'Gestión comercial y logística multisucursal · BembaFarma',
+            contact: {
+                name: 'Equipo BembaFarma',
+                email: 'admin@bembafarma.com.pe'
             }
         },
         servers: [
-            { url: 'http://localhost:3000/api', description: 'Desarrollo local' },
-            { url: 'https://api.drogueria-eka.com/api', description: 'Producción Azure' }
+            { url: 'http://localhost:8080', description: 'Desarrollo local (APP-01)' },
+            { url: 'https://api.bembafarma.com.pe', description: 'Producción (API Gateway)' }
         ],
-        // Esquema de seguridad JWT para el botón "Authorize" de Swagger UI
         components: {
             securitySchemes: {
                 BearerAuth: {
-                    type        : 'http',
-                    scheme      : 'bearer',
+                    type: 'http',
+                    scheme: 'bearer',
                     bearerFormat: 'JWT',
-                    description : 'Pega el token JWT obtenido de POST /api/auth/login'
+                    description: 'Pega el access token de Cognito (SDK regional)'
                 }
             }
         },
         security: [{ BearerAuth: [] }]
     },
-    // Lee los comentarios JSDoc /** @swagger ... */ de todos los archivos de rutas
     apis: [
         path.join(__dirname, '../routes/*.js'),
         path.join(__dirname, '../controllers/*.js')
@@ -47,21 +40,15 @@ const opciones = {
 
 const spec = swaggerJsdoc(opciones);
 
-/**
- * Monta Swagger UI en la app de Express.
- * @param {import('express').Application} app
- */
 function configurarSwagger(app) {
-    // Redirigir raíz de /api/docs al index de Swagger
-    app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(spec, {
-        customSiteTitle: 'EKA API Docs',
-        swaggerOptions : { persistAuthorization: true }
+    app.use('/docs', swaggerUi.serve, swaggerUi.setup(spec, {
+        customSiteTitle: 'BembaFarma APP-01 API',
+        swaggerOptions: { persistAuthorization: true }
     }));
 
-    // Exponer el JSON del spec para clientes como Postman/Insomnia
-    app.get('/api/docs.json', (_req, res) => res.json(spec));
+    app.get('/docs.json', (_req, res) => res.json(spec));
 
-    console.log('📄 Swagger UI disponible en http://localhost:3000/api/docs');
+    console.log('Swagger UI disponible en http://localhost:8080/docs');
 }
 
 module.exports = { configurarSwagger };

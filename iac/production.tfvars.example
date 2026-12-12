@@ -1,0 +1,37 @@
+# Perfil produccion: usar con -var-file y un estado separado.
+environment             = "prod"
+enable_dr_replicas      = true
+enable_object_lock      = true
+worker_mfa_mode         = "email"
+worker_account_recovery = "admin_only"
+
+ecs_min_count                  = 2
+ecs_desired_count              = 18
+ecs_max_count                  = 48
+ecs_deployment_maximum_percent = 125
+
+db_instance_class = "db.r6g.xlarge"
+redis_node_type   = "cache.r6g.large"
+
+# Memoria en MiB y timeout en segundos.
+lambda_sizing = {
+  l01 = { memory_size = 512, timeout = 15 }
+  l02 = { memory_size = 2048, timeout = 600 }
+  l03 = { memory_size = 1024, timeout = 50 }
+  l04 = { memory_size = 512, timeout = 55 }
+  l05 = { memory_size = 512, timeout = 45 }
+  l06 = { memory_size = 512, timeout = 45 }
+  l07 = { memory_size = 1024, timeout = 45 }
+  l08 = { memory_size = 1024, timeout = 120 }
+}
+
+lambda_reserved_concurrency = {
+  l01 = 35
+  l02 = 5
+  l03 = 15
+  l04 = 30
+  l05 = 10
+  l06 = 10
+  l07 = 15
+  l08 = 10
+}

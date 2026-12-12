@@ -1,0 +1,5 @@
+# Perfil dev: usar con -var-file.
+environment        = "dev"
+enable_dr_replicas = false
+enable_object_lock = false
+worker_mfa_mode    = "totp"
