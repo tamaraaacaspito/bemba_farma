@@ -589,7 +589,7 @@ resource "aws_elasticache_subnet_group" "main" {
 
 resource "aws_elasticache_replication_group" "main" {
   replication_group_id = "${local.name}-redis"
-  description          = "BembaFarma Redis — caché de catálogo, carrito, reservas y stock"
+  description          = "BembaFarma Redis - cache de catalogo, carrito, reservas y stock"
 
   node_type                  = var.redis_node_type
   num_cache_clusters         = 2    # Primario + réplica (Multi-AZ)

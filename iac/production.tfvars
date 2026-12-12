@@ -28,13 +28,17 @@ lambda_sizing = {
   l08 = { memory_size = 1024, timeout = 120 }
 }
 
+# -1 (sin concurrencia reservada fija) porque las cuentas AWS nuevas tienen cuota inicial
+# de 10 ejecuciones Lambda (AWS exige dejar al menos 10 sin reservar). Al aprobar el aumento
+# de cuota a 1000 en Service Quotas, restaurar los valores de diseno de production.tfvars.example
+# (l01=35, l02=5, l03=15, l04=30, l05=10, l06=10, l07=15, l08=10).
 lambda_reserved_concurrency = {
-  l01 = 35
-  l02 = 5
-  l03 = 15
-  l04 = 30
-  l05 = 10
-  l06 = 10
-  l07 = 15
-  l08 = 10
+  l01 = -1
+  l02 = -1
+  l03 = -1
+  l04 = -1
+  l05 = -1
+  l06 = -1
+  l07 = -1
+  l08 = -1
 }
