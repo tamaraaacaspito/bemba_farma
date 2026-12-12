@@ -100,6 +100,7 @@ resource "aws_kms_alias" "tfstate" {
 # ─── BUCKET DE LOGS DE ACCESO AL ESTADO (REGION PRIMARIA) ────────────────────
 
 resource "aws_s3_bucket" "tfstate_logs" {
+  #checkov:skip=CKV_AWS_145:S3 y CloudFront solo entregan access logs a buckets con SSE-S3 (AES256)
   #checkov:skip=CKV2_AWS_62:Bucket de logs de estado Terraform sin event notifications por diseno
   #checkov:skip=CKV_AWS_144:Logs de acceso del bucket de estado no requieren CRR
   bucket        = local.logs_bucket_name
@@ -138,11 +139,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "tfstate_logs" {
   bucket = aws_s3_bucket.tfstate_logs.id
 
   rule {
-    bucket_key_enabled = true
-
     apply_server_side_encryption_by_default {
-      kms_master_key_id = aws_kms_key.tfstate.arn
-      sse_algorithm     = "aws:kms"
+      sse_algorithm = "AES256"
     }
   }
 }
@@ -449,6 +447,7 @@ resource "aws_kms_alias" "tfstate_dr" {
 }
 
 resource "aws_s3_bucket" "tfstate_dr_logs" {
+  #checkov:skip=CKV_AWS_145:S3 y CloudFront solo entregan access logs a buckets con SSE-S3 (AES256)
   #checkov:skip=CKV2_AWS_62:Bucket de logs DR del estado Terraform sin event notifications por diseno
   #checkov:skip=CKV_AWS_144:Bucket de logs DR no requiere replicacion de retorno
   count         = var.enable_state_replication ? 1 : 0
@@ -497,11 +496,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "tfstate_dr_logs" 
   bucket   = aws_s3_bucket.tfstate_dr_logs[0].id
 
   rule {
-    bucket_key_enabled = true
-
     apply_server_side_encryption_by_default {
-      kms_master_key_id = aws_kms_key.tfstate_dr[0].arn
-      sse_algorithm     = "aws:kms"
+      sse_algorithm = "AES256"
     }
   }
 }

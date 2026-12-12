@@ -7,6 +7,7 @@
 # ─── BUCKET DE LOGS DE ACCESO (target de access logging de los demás buckets) ─
 
 resource "aws_s3_bucket" "logs" {
+  #checkov:skip=CKV_AWS_145:S3 y CloudFront solo entregan access logs a buckets con SSE-S3 (AES256)
   #checkov:skip=CKV2_AWS_62:Bucket de logs sin notificaciones S3; auditoria centralizada en CloudWatch/CloudTrail
   #checkov:skip=CKV_AWS_144:CRR selectivo en V6 aplica a docs y tfstate, no a buckets de logs
   bucket        = "${local.name}-access-logs-${local.account_id}"
@@ -35,8 +36,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "logs" {
   bucket = aws_s3_bucket.logs.id
   rule {
     apply_server_side_encryption_by_default {
-      kms_master_key_id = aws_kms_key.main.arn
-      sse_algorithm     = "aws:kms"
+      sse_algorithm = "AES256"
     }
   }
 }
@@ -435,6 +435,7 @@ locals {
 }
 
 resource "aws_s3_bucket" "logs_dr" {
+  #checkov:skip=CKV_AWS_145:S3 y CloudFront solo entregan access logs a buckets con SSE-S3 (AES256)
   #checkov:skip=CKV2_AWS_62:Bucket de logs de acceso DR sin event notifications por diseno
   #checkov:skip=CKV_AWS_144:Bucket de logs DR no requiere replicacion de retorno
   count    = var.enable_dr_replicas ? 1 : 0
@@ -473,8 +474,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "logs_dr" {
   bucket = aws_s3_bucket.logs_dr[0].id
   rule {
     apply_server_side_encryption_by_default {
-      kms_master_key_id = aws_kms_key.dr[0].arn
-      sse_algorithm     = "aws:kms"
+      sse_algorithm = "AES256"
     }
   }
 }
