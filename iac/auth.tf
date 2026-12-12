@@ -214,6 +214,9 @@ resource "aws_cognito_user_pool_client" "trabajadores_web" {
     "ALLOW_REFRESH_TOKEN_AUTH",
     "ALLOW_USER_SRP_AUTH"
   ]
+
+  # Rol, sucursal y correo solo los cambia un administrador (F38).
+  write_attributes = ["name"]
 }
 
 # ─── GRUPOS DE ROL en pool trabajadores ──────────────────────────────────────
