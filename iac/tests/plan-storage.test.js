@@ -18,3 +18,11 @@ test('the binary plan travels through the encrypted state bucket, not GitHub art
     assert.match(text, /aws s3 cp "s3:\/\/\$\{\{ vars\.TF_STATE_BUCKET \}\}\/plans\/[^"]+" iac\/tfplan/, file);
   }
 });
+
+test('plan artifacts include the hidden .build packages needed by apply', () => {
+  for (const file of files.slice(0, 2)) {
+    const step = fs.readFileSync(path.join(repo, file), 'utf8').split('uses: actions/upload-artifact@v4')[1].split('\n      - ')[0];
+    assert.match(step, /iac\/\.build\/\*\*/, file);
+    assert.match(step, /include-hidden-files:\s*true/, file);
+  }
+});

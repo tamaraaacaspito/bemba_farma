@@ -167,6 +167,7 @@ jobs:
           path: |
             iac/tfplan.txt
             iac/.build/**
+          include-hidden-files: true
           retention-days: 5
 
   apply:
