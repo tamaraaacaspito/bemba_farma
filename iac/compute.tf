@@ -682,6 +682,7 @@ resource "aws_lambda_function" "l04" {
       ENVIRONMENT          = var.environment
       FUNCTION_NAME        = "L04"
       DYNAMODB_TABLE       = aws_dynamodb_table.l20_idempotencia.name
+      SES_SENDER_EMAIL     = var.ses_sender_email
       SNS_ALERTS_TOPIC_ARN = aws_sns_topic.alerts.arn
     }
   }
