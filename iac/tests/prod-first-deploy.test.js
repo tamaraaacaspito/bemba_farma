@@ -14,7 +14,8 @@ test('production can run its first plan before the ECR repository exists', () =>
   assert.match(wf, /if \[ -n "\$IMAGE_URI" \]; then/);
 });
 
-test('production apply depends only on the reviewed plan', () => {
+test('production apply depends only on the reviewed plan and runs even when build-image was skipped', () => {
   const apply = wf.split('\n  apply:')[1].split('\n    runs-on')[0];
   assert.match(apply, /needs: \[plan\]/);
+  assert.match(apply, /always\(\)\s*&&\s*needs\.plan\.result == 'success'/);
 });
