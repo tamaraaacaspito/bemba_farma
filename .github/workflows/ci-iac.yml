@@ -64,6 +64,9 @@ jobs:
       - name: Ejecutar pruebas locales de contratos IaC
         run: node --test iac/tests/*.test.js
 
+      - name: Ejecutar pruebas unitarias de las 8 Lambdas (Python)
+        run: python3 -B -m unittest discover -s iac/tests -p "test_*.py" -v
+
   checkov-iac:
     name: Analisis estatico de seguridad IaC (Checkov)
     runs-on: ubuntu-latest

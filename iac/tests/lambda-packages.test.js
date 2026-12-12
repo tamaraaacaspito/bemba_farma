@@ -7,16 +7,16 @@ const iacRoot = path.resolve(__dirname, '..');
 const compute = fs.readFileSync(path.join(iacRoot, 'compute.tf'), 'utf8');
 const lambdaIds = ['l01', 'l02', 'l03', 'l04', 'l05', 'l06', 'l07', 'l08'];
 
-test('Each Lambda has its own directory and placeholder handler under iac/lambdas/', () => {
+test('Each Lambda has its own directory and production handler under iac/lambdas/', () => {
   assert.equal(fs.existsSync(path.join(iacRoot, 'index.py')), false, 'Legacy shared iac/index.py should be removed');
 
   for (const id of lambdaIds) {
     const handlerPath = path.join(iacRoot, 'lambdas', id, 'index.py');
     assert.ok(fs.existsSync(handlerPath), `Missing handler ${handlerPath}`);
     const content = fs.readFileSync(handlerPath, 'utf8');
-    assert.match(content, /PLACEHOLDER_TEST_HANDLER\s*=\s*True/, `${id} must declare placeholder marker`);
+    assert.doesNotMatch(content, /PLACEHOLDER_TEST_HANDLER\s*=\s*True/, `${id} should no longer be a placeholder handler`);
     assert.match(content, new RegExp(`FUNCTION_ID\\s*=\\s*"${id.toUpperCase()}"`), `${id} must identify its function ID`);
-    assert.match(content, /def handler\(event, context\):/, `${id} must export handler(event, context)`);
+    assert.match(content, /def handler\(event\b[^)]*,\s*context\b[^)]*\)(?:\s*->[^:]+)?:/, `${id} must export handler(event, context)`);
   }
 });
 
