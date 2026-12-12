@@ -11,6 +11,7 @@ router.use(auth, requireRol('ADMIN'));
 router.get('/', usuariosController.getUsuarios);
 router.post('/', usuariosController.crearUsuario);
 router.put('/:id', usuariosController.actualizarUsuario);
+router.patch('/:id', usuariosController.actualizarUsuario);
 router.patch('/:id/password', usuariosController.actualizarPassword);
 router.patch('/:id/toggle-activo', usuariosController.toggleActivo);
 
