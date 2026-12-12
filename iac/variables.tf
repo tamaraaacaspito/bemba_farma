@@ -93,13 +93,13 @@ variable "lambda_reserved_concurrency" {
 
   validation {
     condition = toset(keys(var.lambda_reserved_concurrency)) == toset(["l01", "l02", "l03", "l04", "l05", "l06", "l07", "l08"]) && alltrue([
-      for value in values(var.lambda_reserved_concurrency) : value >= 1 && value == floor(value)
+      for value in values(var.lambda_reserved_concurrency) : (value == -1 || value >= 1) && value == floor(value)
     ])
-    error_message = "lambda_reserved_concurrency requiere l01-l08 con enteros mayores o iguales a 1."
+    error_message = "lambda_reserved_concurrency requiere l01-l08 con enteros >= 1 o -1 (sin reserva en cuentas con cuota inicial de 10)."
   }
 
   validation {
-    condition     = sum([for id, value in var.lambda_reserved_concurrency : value if id != "l04"]) <= 100
+    condition     = sum([for id, value in var.lambda_reserved_concurrency : value > 0 ? value : 0 if id != "l04"]) <= 100
     error_message = "Las Lambdas con acceso SQL no pueden reservar mas de 100 ejecuciones en total."
   }
 }

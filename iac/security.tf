@@ -125,6 +125,23 @@ data "aws_iam_policy_document" "kms_key_policy" {
     }
   }
 
+  # CloudTrail publica notificaciones en el topic SNS cifrado (sin EncryptionContext de S3)
+  statement {
+    sid       = "AllowCloudTrailToSNS"
+    effect    = "Allow"
+    actions   = ["kms:GenerateDataKey*", "kms:Decrypt"]
+    resources = ["arn:aws:kms:${var.aws_region}:${local.account_id}:key/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudtrail.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
+    }
+  }
+
   statement {
     sid       = "AllowEventBridgeSchedulerKMS"
     effect    = "Allow"
