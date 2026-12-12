@@ -7,6 +7,23 @@ data "archive_file" "lambda" {
   type        = "zip"
   source_dir  = "${path.module}/lambdas/${each.key}"
   output_path = "${path.module}/.build/lambdas/${each.key}.zip"
+  excludes    = ["__pycache__", "*.pyc"]
+}
+
+data "archive_file" "pg8000_layer" {
+  type        = "zip"
+  source_dir  = "${path.module}/lambdas/layers/pg8000"
+  output_path = "${path.module}/.build/layers/pg8000.zip"
+  excludes    = ["requirements.txt", "README.md", "**/__pycache__/**", "**/*.pyc"]
+}
+
+resource "aws_lambda_layer_version" "pg8000" {
+  layer_name               = "${local.name}-pg8000"
+  description              = "Driver PostgreSQL Python puro (pg8000) para Lambdas SQL (L01-L03, L05-L08)"
+  filename                 = data.archive_file.pg8000_layer.output_path
+  source_code_hash         = data.archive_file.pg8000_layer.output_base64sha256
+  compatible_runtimes      = ["python3.12"]
+  compatible_architectures = ["x86_64", "arm64"]
 }
 
 # CODE SIGNING (CKV_AWS_272)
@@ -457,6 +474,7 @@ resource "aws_lambda_function" "l01" {
   handler                 = "index.handler"
   runtime                 = "python3.12"
   publish                 = true
+  layers                  = [aws_lambda_layer_version.pg8000.arn]
   filename                = data.archive_file.lambda["l01"].output_path
   source_code_hash        = data.archive_file.lambda["l01"].output_base64sha256
   timeout                 = var.lambda_sizing.l01.timeout
@@ -509,6 +527,7 @@ resource "aws_lambda_function" "l02" {
   handler                 = "index.handler"
   runtime                 = "python3.12"
   publish                 = true
+  layers                  = [aws_lambda_layer_version.pg8000.arn]
   filename                = data.archive_file.lambda["l02"].output_path
   source_code_hash        = data.archive_file.lambda["l02"].output_base64sha256
   timeout                 = var.lambda_sizing.l02.timeout
@@ -554,6 +573,7 @@ resource "aws_lambda_function" "l03" {
   handler          = "index.handler"
   runtime          = "python3.12"
   publish          = true
+  layers           = [aws_lambda_layer_version.pg8000.arn]
   filename         = data.archive_file.lambda["l03"].output_path
   source_code_hash = data.archive_file.lambda["l03"].output_base64sha256
   # visibility de q-comprobantes (300 s) >= 6 x timeout
@@ -695,6 +715,7 @@ resource "aws_lambda_function" "l05" {
   handler                 = "index.handler"
   runtime                 = "python3.12"
   publish                 = true
+  layers                  = [aws_lambda_layer_version.pg8000.arn]
   filename                = data.archive_file.lambda["l05"].output_path
   source_code_hash        = data.archive_file.lambda["l05"].output_base64sha256
   timeout                 = var.lambda_sizing.l05.timeout
@@ -745,6 +766,7 @@ resource "aws_lambda_function" "l06" {
   handler                 = "index.handler"
   runtime                 = "python3.12"
   publish                 = true
+  layers                  = [aws_lambda_layer_version.pg8000.arn]
   filename                = data.archive_file.lambda["l06"].output_path
   source_code_hash        = data.archive_file.lambda["l06"].output_base64sha256
   timeout                 = var.lambda_sizing.l06.timeout
@@ -792,6 +814,7 @@ resource "aws_lambda_function" "l07" {
   handler                 = "index.handler"
   runtime                 = "python3.12"
   publish                 = true
+  layers                  = [aws_lambda_layer_version.pg8000.arn]
   filename                = data.archive_file.lambda["l07"].output_path
   source_code_hash        = data.archive_file.lambda["l07"].output_base64sha256
   timeout                 = var.lambda_sizing.l07.timeout
@@ -843,6 +866,7 @@ resource "aws_lambda_function" "l08" {
   handler                 = "index.handler"
   runtime                 = "python3.12"
   publish                 = true
+  layers                  = [aws_lambda_layer_version.pg8000.arn]
   filename                = data.archive_file.lambda["l08"].output_path
   source_code_hash        = data.archive_file.lambda["l08"].output_base64sha256
   timeout                 = var.lambda_sizing.l08.timeout

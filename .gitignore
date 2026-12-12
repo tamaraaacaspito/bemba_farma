@@ -6,6 +6,8 @@ node_modules/
 iac/backend.hcl
 iac/.terraform/
 iac/.build/
+iac/lambdas/layers/pg8000/python/*
+!iac/lambdas/layers/pg8000/python/.gitkeep
 iac/bootstrap/.terraform/
 __pycache__/
 *.pyc

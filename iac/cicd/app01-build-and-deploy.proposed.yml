@@ -122,6 +122,12 @@ jobs:
         with:
           terraform_version: 1.10.5
 
+      - name: Construir Lambda Layer pg8000 (Python puro)
+        run: |
+          python3 -m pip install --no-compile --upgrade \
+            -r iac/lambdas/layers/pg8000/requirements.txt \
+            -t iac/lambdas/layers/pg8000/python
+
       - name: Terraform Init (backend remoto con lockfile nativo S3)
         run: >
           terraform -chdir=iac init -input=false

@@ -124,6 +124,12 @@ jobs:
             exit 1
           fi
 
+      - name: Construir Lambda Layer pg8000 (Python puro)
+        run: |
+          python3 -m pip install --no-compile --upgrade \
+            -r iac/lambdas/layers/pg8000/requirements.txt \
+            -t iac/lambdas/layers/pg8000/python
+
       - name: Init
         run: >
           terraform -chdir=iac init -input=false
@@ -150,13 +156,14 @@ jobs:
           fi
           terraform -chdir=iac show -no-color tfplan > iac/tfplan.txt
 
-      - name: Subir artefacto tfplan
+      - name: Subir artefacto tfplan y paquetes ZIP construidos
         uses: actions/upload-artifact@v4
         with:
           name: tfplan-dev-${{ github.run_id }}
           path: |
             iac/tfplan
             iac/tfplan.txt
+            iac/.build/**
           retention-days: 5
 
   apply:

@@ -46,6 +46,13 @@ jobs:
       - name: Verificar formato Terraform recursivo (iac/)
         run: terraform -chdir=iac fmt -check -recursive
 
+      - name: Instalar dependencias puras Python del Lambda Layer pg8000
+        run: |
+          python3 -m pip install --no-compile --upgrade \
+            -r iac/lambdas/layers/pg8000/requirements.txt \
+            -t iac/lambdas/layers/pg8000/python
+          PYTHONPATH=iac/lambdas/layers/pg8000/python python3 -B -c "import pg8000.dbapi; print('pg8000 OK:', pg8000.__version__)"
+
       - name: Validar configuracion principal (iac/)
         run: |
           terraform -chdir=iac init -backend=false -input=false

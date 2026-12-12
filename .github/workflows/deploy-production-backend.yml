@@ -124,6 +124,12 @@ jobs:
             exit 1
           fi
 
+      - name: Construir Lambda Layer pg8000 (Python puro)
+        run: |
+          python3 -m pip install --no-compile --upgrade \
+            -r iac/lambdas/layers/pg8000/requirements.txt \
+            -t iac/lambdas/layers/pg8000/python
+
       - name: Init (backend remoto prod con lockfile nativo S3)
         run: >
           terraform -chdir=iac init -input=false
@@ -150,13 +156,14 @@ jobs:
           echo "### Plan de Produccion listo para aprobacion" >> "$GITHUB_STEP_SUMMARY"
           echo "- Imagen inmutable: \`${{ needs.build-image.outputs.image_uri }}\`" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Subir artefacto tfplan pendiente de aprobacion
+      - name: Subir artefacto tfplan y paquetes ZIP construidos
         uses: actions/upload-artifact@v4
         with:
           name: tfplan-prod-${{ github.run_id }}
           path: |
             iac/tfplan
             iac/tfplan.txt
+            iac/.build/**
           retention-days: 5
 
   apply:

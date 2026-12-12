@@ -32,3 +32,21 @@ test('Terraform packages an independent ZIP per Lambda from iac/lambdas/<id>', (
     assert.match(resource, new RegExp(`source_code_hash\\s*=\\s*data\\.archive_file\\.lambda\\["${id}"\\]\\.output_base64sha256`));
   }
 });
+
+test('SQL Lambdas attach the pure-Python pg8000 Lambda Layer and L04 stays layer-free', () => {
+  const reqPath = path.join(iacRoot, 'lambdas', 'layers', 'pg8000', 'requirements.txt');
+  assert.ok(fs.existsSync(reqPath), 'Missing pg8000 layer requirements.txt');
+  const reqs = fs.readFileSync(reqPath, 'utf8');
+  assert.match(reqs, /^pg8000==/m);
+
+  assert.match(compute, /data "archive_file" "pg8000_layer"\s*\{[\s\S]*?source_dir\s*=\s*"\$\{path\.module\}\/lambdas\/layers\/pg8000"/);
+  assert.match(compute, /resource "aws_lambda_layer_version" "pg8000"\s*\{[\s\S]*?compatible_runtimes\s*=\s*\["python3\.12"\]/);
+
+  for (const id of ['l01', 'l02', 'l03', 'l05', 'l06', 'l07', 'l08']) {
+    const resource = compute.split(`resource "aws_lambda_function" "${id}"`)[1]?.split('\n}')[0];
+    assert.match(resource, /layers\s*=\s*\[aws_lambda_layer_version\.pg8000\.arn\]/, `${id} debe adjuntar el layer pg8000`);
+  }
+
+  const l04 = compute.split('resource "aws_lambda_function" "l04"')[1]?.split('\n}')[0];
+  assert.doesNotMatch(l04, /pg8000/, 'L04 no usa SQL ni debe adjuntar el layer pg8000');
+});
