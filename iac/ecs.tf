@@ -229,6 +229,7 @@ resource "aws_iam_role_policy" "app_01_task" {
 }
 
 resource "aws_lb" "internal" {
+  #checkov:skip=CKV2_AWS_20:Excepcion de diseno V6 HTTP privado VPC Link -> NLB -> ALB interno sin IP publica
   name                       = "${local.name}-alb-int"
   internal                   = true
   load_balancer_type         = "application"
@@ -251,6 +252,7 @@ resource "aws_lb" "internal" {
 }
 
 resource "aws_lb_target_group" "app_01" {
+  #checkov:skip=CKV_AWS_378:Excepcion de diseno V6 HTTP privado ALB interno -> APP-01 puerto 8080 en subredes privadas
   name                 = "${local.name}-app-01-tg"
   port                 = local.app_port
   protocol             = "HTTP"
@@ -272,8 +274,9 @@ resource "aws_lb_target_group" "app_01" {
   tags = { Name = "${local.name}-app-01-tg" }
 }
 
-#checkov:skip=CKV_AWS_2:HTTP privado VPC Link -> ALB interno, excepcion de diseno
 resource "aws_lb_listener" "internal" {
+  #checkov:skip=CKV_AWS_2:Excepcion de diseno V6 HTTP privado VPC Link -> NLB -> ALB interno puerto 80 sin exposicion publica
+  #checkov:skip=CKV_AWS_103:Listener HTTP privado interno; TLS 1.2+ se exige en CloudFront y API Gateway
   load_balancer_arn = aws_lb.internal.arn
   port              = 80
   protocol          = "HTTP"

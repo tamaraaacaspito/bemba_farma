@@ -8,6 +8,7 @@
 # Secreto SQL para el motor PostgreSQL (Proxy lo usa para autenticar)
 
 resource "aws_secretsmanager_secret" "db_master" {
+  #checkov:skip=CKV2_AWS_57:Secreto maestro solo para bootstrap RDS Proxy; APP-01 y Lambdas usan autenticacion IAM
   name                    = "${local.name}/rds/master"
   description             = "Credenciales maestras RDS PostgreSQL — solo usadas por RDS Proxy"
   kms_key_id              = aws_kms_key.main.arn
@@ -41,6 +42,7 @@ resource "aws_secretsmanager_secret_version" "db_master" {
 
 # Secreto para Nubefact (L16, L19 — acceso vía VPC Endpoint + NAT)
 resource "aws_secretsmanager_secret" "nubefact" {
+  #checkov:skip=CKV2_AWS_57:Credencial emitida externamente por Nubefact sin rotacion automatica Lambda
   name                    = "${local.name}/nubefact/api"
   description             = "Token API Nubefact para emision CPE/GRE"
   kms_key_id              = aws_kms_key.main.arn
@@ -63,6 +65,7 @@ resource "aws_secretsmanager_secret_version" "nubefact" {
 
 # Secreto para pasarela de pagos (L09)
 resource "aws_secretsmanager_secret" "payment_gateway" {
+  #checkov:skip=CKV2_AWS_57:Credencial emitida externamente por pasarela de pagos sin rotacion automatica Lambda
   name                    = "${local.name}/payment/gateway"
   description             = "Credenciales pasarela de pagos tokenizada"
   kms_key_id              = aws_kms_key.main.arn
@@ -85,6 +88,7 @@ resource "aws_secretsmanager_secret_version" "payment_gateway" {
 
 # Secreto firma webhook pagos (L10 — validación replay)
 resource "aws_secretsmanager_secret" "webhook_signing" {
+  #checkov:skip=CKV2_AWS_57:Secreto de firma de webhook emitido externamente por pasarela sin rotacion automatica Lambda
   name                    = "${local.name}/payment/webhook-signing"
   description             = "Clave de firma para verificar webhooks de la pasarela"
   kms_key_id              = aws_kms_key.main.arn
@@ -115,6 +119,24 @@ resource "aws_db_subnet_group" "main" {
   tags = { Name = "${local.name}-db-subnet-group" }
 }
 
+resource "aws_db_parameter_group" "main" {
+  name        = "${local.name}-postgres16-params"
+  family      = "postgres16"
+  description = "Parametros PostgreSQL 16 con auditoria de consultas (CKV2_AWS_30)"
+
+  parameter {
+    name  = "log_statement"
+    value = "ddl"
+  }
+
+  parameter {
+    name  = "log_min_duration_statement"
+    value = "1000"
+  }
+
+  tags = { Name = "${local.name}-postgres16-params" }
+}
+
 resource "aws_db_instance" "main" {
   identifier = "${local.name}-postgres"
 
@@ -122,9 +144,11 @@ resource "aws_db_instance" "main" {
   engine_version = "16"
   instance_class = var.db_instance_class
 
-  db_name  = var.db_name
-  username = var.db_username
-  password = var.db_password
+  db_name                             = var.db_name
+  username                            = var.db_username
+  password                            = var.db_password
+  iam_database_authentication_enabled = true # Checkov CKV_AWS_161
+  parameter_group_name                = aws_db_parameter_group.main.name
 
   # Alta disponibilidad Multi-AZ
   multi_az = true
@@ -175,6 +199,9 @@ resource "aws_db_instance" "main" {
 # Llave KMS de la región DR (réplica RDS, copia S3 y alertas SNS).
 
 data "aws_iam_policy_document" "dr_kms" {
+  #checkov:skip=CKV_AWS_109:KMS key policy requiere administracion de root y resource "*" por diseno de AWS KMS
+  #checkov:skip=CKV_AWS_111:KMS key policy requiere resource "*" para referirse a la propia llave KMS
+  #checkov:skip=CKV_AWS_356:AWS KMS key policy exige "*" en Resource (aplica unicamente a esta llave)
   statement {
     sid       = "AccountAdministration"
     effect    = "Allow"
@@ -194,6 +221,44 @@ data "aws_iam_policy_document" "dr_kms" {
     principals {
       type        = "Service"
       identifiers = ["cloudwatch.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid    = "AllowCloudWatchLogsDR"
+    effect = "Allow"
+    actions = [
+      "kms:Encrypt*", "kms:Decrypt*", "kms:ReEncrypt*",
+      "kms:GenerateDataKey*", "kms:Describe*"
+    ]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["logs.us-west-2.amazonaws.com"]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "kms:EncryptionContext:aws:logs:arn"
+      values   = ["arn:aws:logs:us-west-2:${local.account_id}:*"]
+    }
+  }
+
+  statement {
+    sid    = "AllowS3LoggingDR"
+    effect = "Allow"
+    actions = [
+      "kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*",
+      "kms:GenerateDataKey*", "kms:DescribeKey"
+    ]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["logging.s3.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
     }
   }
 }
@@ -218,6 +283,51 @@ resource "aws_vpc" "dr" {
   enable_dns_support   = true
   enable_dns_hostnames = true
   tags                 = { Name = "${local.name}-vpc-dr" }
+}
+
+resource "aws_cloudwatch_log_group" "vpc_flow_logs_dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  name              = "/aws/vpc/flow-logs/${local.name}-dr"
+  retention_in_days = var.log_retention_days
+  kms_key_id        = aws_kms_key.dr[0].arn
+  tags              = { Name = "${local.name}-vpc-flow-logs-dr" }
+}
+
+data "aws_iam_policy_document" "flow_logs_dr_policy" {
+  count = var.enable_dr_replicas ? 1 : 0
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "logs:CreateLogStream",
+      "logs:PutLogEvents",
+      "logs:DescribeLogGroups",
+      "logs:DescribeLogStreams"
+    ]
+    resources = ["${aws_cloudwatch_log_group.vpc_flow_logs_dr[0].arn}:*"]
+  }
+}
+
+resource "aws_iam_role_policy" "flow_logs_dr" {
+  count  = var.enable_dr_replicas ? 1 : 0
+  name   = "${local.name}-flow-logs-dr-policy"
+  role   = aws_iam_role.flow_logs.id
+  policy = data.aws_iam_policy_document.flow_logs_dr_policy[0].json
+}
+
+resource "aws_flow_log" "dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  vpc_id               = aws_vpc.dr[0].id
+  traffic_type         = "ALL"
+  log_destination_type = "cloud-watch-logs"
+  log_destination      = aws_cloudwatch_log_group.vpc_flow_logs_dr[0].arn
+  iam_role_arn         = aws_iam_role.flow_logs.arn
+  depends_on           = [aws_iam_role_policy.flow_logs_dr]
+  tags                 = { Name = "${local.name}-vpc-flow-log-dr" }
 }
 
 resource "aws_default_security_group" "dr" {

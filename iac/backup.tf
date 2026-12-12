@@ -16,6 +16,9 @@ locals {
 # respaldos de los datos operativos.
 
 data "aws_iam_policy_document" "backup_kms" {
+  #checkov:skip=CKV_AWS_109:KMS key policy requiere administracion de root y resource "*" por diseno de AWS KMS
+  #checkov:skip=CKV_AWS_111:KMS key policy requiere resource "*" para referirse a la propia llave KMS
+  #checkov:skip=CKV_AWS_356:AWS KMS key policy exige "*" en Resource (aplica unicamente a esta llave)
   statement {
     sid       = "AccountAdministration"
     effect    = "Allow"

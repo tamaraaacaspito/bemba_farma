@@ -48,6 +48,10 @@ resource "aws_api_gateway_rest_api" "main" {
     types = ["REGIONAL"]
   }
 
+  lifecycle {
+    create_before_destroy = true
+  }
+
   tags = { Name = "${local.name}-rest-api" }
 }
 
@@ -80,6 +84,8 @@ resource "aws_api_gateway_authorizer" "trabajadores" {
 # AWS REST API v1 vpc_link requiere un NLB como target; el NLB reenvía TCP:80 al ALB interno.
 
 resource "aws_lb" "apigw_nlb" {
+  #checkov:skip=CKV_AWS_91:NLB TCP puerto 80 no soporta access logs en AWS; el trafico HTTP se registra en aws_lb.internal y API Gateway
+  #checkov:skip=CKV2_AWS_20:Excepcion de diseno V6 HTTP privado VPC Link -> NLB -> ALB interno sin IP publica
   name                             = "${local.name}-apigw-nlb"
   internal                         = true
   load_balancer_type               = "network"
@@ -202,6 +208,7 @@ locals {
 # MÉTODOS E INTEGRACIONES HTTP_PROXY → APP-01 (ECS Fargate vía VPC Link)
 
 resource "aws_api_gateway_method" "app01_proxy" {
+  #checkov:skip=CKV_AWS_59:La ruta /publico/* es catalogo publico de solo lectura protegido con WAF; /clientes/* y /gestion/* exigen Cognito Authorizer y scope
   for_each             = local.app01_proxy_routes
   rest_api_id          = aws_api_gateway_rest_api.main.id
   resource_id          = aws_api_gateway_resource.app01_proxy[each.key].id
@@ -236,6 +243,7 @@ resource "aws_api_gateway_integration" "app01_proxy" {
 # Se reenvía al mismo HTTP_PROXY de APP-01, que responde las cabeceras CORS.
 
 resource "aws_api_gateway_method" "app01_options" {
+  #checkov:skip=CKV2_AWS_53:Preflight CORS OPTIONS sin payload reenviado a APP-01
   for_each      = local.app01_options_routes
   rest_api_id   = aws_api_gateway_rest_api.main.id
   resource_id   = aws_api_gateway_resource.app01_proxy[each.key].id
@@ -266,6 +274,7 @@ resource "aws_api_gateway_integration" "app01_options" {
 # MÉTODOS E INTEGRACIONES AWS_PROXY → LAMBDA L01 (webhook pagos)
 
 resource "aws_api_gateway_method" "routes" {
+  #checkov:skip=CKV_AWS_59:Webhook /webhooks/pagos autenticado por firma HMAC x-signature dentro de L01 y protegido por WAF, sin JWT de usuario
   for_each             = local.api_routes
   rest_api_id          = aws_api_gateway_rest_api.main.id
   resource_id          = each.value.resource_id
@@ -322,6 +331,9 @@ resource "aws_api_gateway_deployment" "main" {
 }
 
 resource "aws_api_gateway_stage" "main" {
+  #checkov:skip=CKV_AWS_120:Cache de lectura en ElastiCache Redis por FinOps y consistencia transaccional
+  #checkov:skip=CKV2_AWS_51:Clientes web/movil autenticados por Cognito JWT y WAF, no mTLS
+  #checkov:skip=CKV2_AWS_77:Falso positivo Checkov; aws_wafv2_web_acl.regional ya aplica AWSManagedRulesKnownBadInputsRuleSet sin exclusiones
   deployment_id        = aws_api_gateway_deployment.main.id
   rest_api_id          = aws_api_gateway_rest_api.main.id
   stage_name           = var.environment
@@ -351,6 +363,7 @@ resource "aws_api_gateway_stage" "main" {
 }
 
 resource "aws_api_gateway_method_settings" "all" {
+  #checkov:skip=CKV_AWS_225:Cache de API Gateway desactivado por diseno; el cache operativo vive en ElastiCache Redis
   rest_api_id = aws_api_gateway_rest_api.main.id
   stage_name  = aws_api_gateway_stage.main.stage_name
   method_path = "*/*"

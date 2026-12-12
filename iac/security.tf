@@ -103,11 +103,11 @@ data "aws_iam_policy_document" "kms_key_policy" {
     }
   }
 
-  # CloudTrail cifra sus registros con esta llave (aws_cloudtrail.main)
+  # CloudTrail cifra sus registros y publica notificaciones en SNS cifrado (aws_cloudtrail.main)
   statement {
     sid       = "AllowCloudTrailEncrypt"
     effect    = "Allow"
-    actions   = ["kms:GenerateDataKey*"]
+    actions   = ["kms:GenerateDataKey*", "kms:Decrypt"]
     resources = ["arn:aws:kms:${var.aws_region}:${local.account_id}:key/*"]
     principals {
       type        = "Service"
@@ -122,6 +122,22 @@ data "aws_iam_policy_document" "kms_key_policy" {
       test     = "StringLike"
       variable = "kms:EncryptionContext:aws:cloudtrail:arn"
       values   = ["arn:aws:cloudtrail:*:${local.account_id}:trail/*"]
+    }
+  }
+
+  statement {
+    sid       = "AllowEventBridgeSchedulerKMS"
+    effect    = "Allow"
+    actions   = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey*", "kms:DescribeKey"]
+    resources = ["arn:aws:kms:${var.aws_region}:${local.account_id}:key/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["scheduler.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
     }
   }
 
@@ -153,6 +169,9 @@ resource "aws_kms_alias" "main" {
 
 # Clave dedicada a Cognito MRR. La clave anterior sigue protegiendo sus datos.
 data "aws_iam_policy_document" "cognito_mrk" {
+  #checkov:skip=CKV_AWS_109:KMS key policy multi-region requiere acciones administrativas sobre resource "*" por diseno de AWS KMS
+  #checkov:skip=CKV_AWS_111:KMS key policy requiere resource "*" para referirse a la propia llave KMS
+  #checkov:skip=CKV_AWS_356:AWS KMS key policy exige "*" en Resource (aplica unicamente a esta llave)
   statement {
     sid    = "AccountAdministration"
     effect = "Allow"
@@ -609,20 +628,22 @@ resource "aws_cloudtrail" "main" {
   name                          = "${local.name}-trail"
   s3_bucket_name                = aws_s3_bucket.logs.id
   s3_key_prefix                 = "cloudtrail"
-  include_global_service_events = true                 # Checkov CKV_AWS_67
-  is_multi_region_trail         = true                 # Checkov CKV_AWS_67
-  enable_log_file_validation    = true                 # Checkov CKV_AWS_36
-  kms_key_id                    = aws_kms_key.main.arn # Checkov CKV_AWS_35
+  sns_topic_name                = aws_sns_topic.alerts.name # Checkov CKV_AWS_252
+  include_global_service_events = true                      # Checkov CKV_AWS_67
+  is_multi_region_trail         = true                      # Checkov CKV_AWS_67
+  enable_log_file_validation    = true                      # Checkov CKV_AWS_36
+  kms_key_id                    = aws_kms_key.main.arn      # Checkov CKV_AWS_35
 
   cloud_watch_logs_group_arn = "${aws_cloudwatch_log_group.cloudtrail.arn}:*"
   cloud_watch_logs_role_arn  = aws_iam_role.cloudtrail.arn
 
   tags       = { Name = "${local.name}-trail" }
-  depends_on = [aws_s3_bucket_policy.logs_cloudtrail]
+  depends_on = [aws_s3_bucket_policy.logs_cloudtrail, aws_sns_topic_policy.alerts]
 }
 
 # ACL independientes para cada pool y asociaciones en la region primaria.
 resource "aws_wafv2_web_acl" "cognito" {
+  #checkov:skip=CKV2_AWS_31:Falso positivo Checkov sobre for_each; aws_wafv2_web_acl_logging_configuration.cognito registra ambos pools con redaccion de headers
   for_each = { clientes = aws_cognito_user_pool.clientes.arn, trabajadores = aws_cognito_user_pool.trabajadores.arn }
   name     = "${local.name}-waf-cognito-${each.key}"
   scope    = "REGIONAL"
@@ -648,8 +669,26 @@ resource "aws_wafv2_web_acl" "cognito" {
     }
   }
   rule {
-    name     = "RateByIP"
+    name     = "AWSManagedRulesKnownBadInputsRuleSet"
     priority = 2
+    override_action {
+      none {}
+    }
+    statement {
+      managed_rule_group_statement {
+        name        = "AWSManagedRulesKnownBadInputsRuleSet"
+        vendor_name = "AWS"
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${local.name}-cognito-${each.key}-badinputs"
+      sampled_requests_enabled   = true
+    }
+  }
+  rule {
+    name     = "RateByIP"
+    priority = 3
     action {
       block {}
     }

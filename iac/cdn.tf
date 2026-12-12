@@ -52,6 +52,7 @@ resource "aws_cloudfront_key_group" "documents" {
   items = [aws_cloudfront_public_key.documents[0].id]
 }
 resource "aws_secretsmanager_secret" "cloudfront_signing" {
+  #checkov:skip=CKV2_AWS_57:Clave de firma CloudFront cargada y rotada operativamente fuera de Terraform
   name                    = "${local.name}/cloudfront/signing-key"
   description             = "Clave privada para firma de URLs CloudFront, cargada fuera de Terraform"
   kms_key_id              = aws_kms_key.main.arn
@@ -97,9 +98,48 @@ resource "aws_cloudfront_function" "deny_documents" {
   JS
 }
 
+resource "aws_cloudfront_response_headers_policy" "security_headers" {
+  name    = "${local.name}-security-headers"
+  comment = "Cabeceras de seguridad HTTP para SPA e-commerce, interno y documentos (CKV2_AWS_32)"
+
+  security_headers_config {
+    content_type_options {
+      override = true
+    }
+
+    frame_options {
+      frame_option = "DENY"
+      override     = true
+    }
+
+    referrer_policy {
+      referrer_policy = "strict-origin-when-cross-origin"
+      override        = true
+    }
+
+    strict_transport_security {
+      access_control_max_age_sec = 31536000
+      include_subdomains         = true
+      preload                    = true
+      override                   = true
+    }
+
+    xss_protection {
+      mode_block = true
+      protection = true
+      override   = true
+    }
+  }
+}
+
 # ─── CLOUDFRONT DISTRIBUTION ─────────────────────────────────────────────────
 
 resource "aws_cloudfront_distribution" "main" {
+  #checkov:skip=CKV_AWS_174:Certificado predeterminado de CloudFront mientras domain_name este vacio; configurar ACM + TLSv1.2_2021 al definir dominio
+  #checkov:skip=CKV2_AWS_42:Certificado predeterminado de CloudFront mientras no exista dominio Route 53/ACM asignado
+  #checkov:skip=CKV_AWS_310:Origin failover no requerido en distribucion SPA de demo; S3 tiene durabilidad multi-AZ
+  #checkov:skip=CKV_AWS_374:Sin geo-restriction rigida por diseno comercial; acceso controlado por WAF y Cognito
+  #checkov:skip=CKV2_AWS_47:Falso positivo Checkov; aws_wafv2_web_acl.global ya aplica AWSManagedRulesKnownBadInputsRuleSet sin exclusiones
   enabled             = true
   is_ipv6_enabled     = true
   comment             = "BembaFarma V3 — distribución única con múltiples behaviors"
@@ -142,11 +182,12 @@ resource "aws_cloudfront_distribution" "main" {
   # ─── BEHAVIOR DEFAULT: /* → S3 web e-commerce ─────────────────────────────
 
   default_cache_behavior {
-    target_origin_id       = "s3-web-ecommerce"
-    viewer_protocol_policy = "redirect-to-https" # Checkov CKV_AWS_86
-    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
-    cached_methods         = ["GET", "HEAD"]
-    compress               = true
+    target_origin_id           = "s3-web-ecommerce"
+    viewer_protocol_policy     = "redirect-to-https" # Checkov CKV_AWS_86
+    allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+    cached_methods             = ["GET", "HEAD"]
+    compress                   = true
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security_headers.id
 
     function_association {
       event_type   = "viewer-request"
@@ -174,6 +215,8 @@ resource "aws_cloudfront_distribution" "main" {
     cached_methods         = ["GET", "HEAD"]
     compress               = true
 
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security_headers.id
+
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.spa_rewrite.arn
@@ -198,6 +241,8 @@ resource "aws_cloudfront_distribution" "main" {
     allowed_methods        = ["GET", "HEAD", "OPTIONS"]
     cached_methods         = ["GET", "HEAD"]
     compress               = true
+
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security_headers.id
 
     function_association {
       event_type   = "viewer-request"
@@ -227,13 +272,14 @@ resource "aws_cloudfront_distribution" "main" {
       "/documentos-internos/*"
     ]
     content {
-      path_pattern           = ordered_cache_behavior.value
-      target_origin_id       = "s3-docs"
-      viewer_protocol_policy = "redirect-to-https"
-      allowed_methods        = ["GET", "HEAD"]
-      cached_methods         = ["GET", "HEAD"]
-      compress               = true
-      trusted_key_groups     = var.cloudfront_signing_public_key_pem == null ? [] : [aws_cloudfront_key_group.documents[0].id]
+      path_pattern               = ordered_cache_behavior.value
+      target_origin_id           = "s3-docs"
+      viewer_protocol_policy     = "redirect-to-https"
+      allowed_methods            = ["GET", "HEAD"]
+      cached_methods             = ["GET", "HEAD"]
+      compress                   = true
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.security_headers.id
+      trusted_key_groups         = var.cloudfront_signing_public_key_pem == null ? [] : [aws_cloudfront_key_group.documents[0].id]
 
       dynamic "function_association" {
         for_each = var.cloudfront_signing_public_key_pem == null ? [1] : []

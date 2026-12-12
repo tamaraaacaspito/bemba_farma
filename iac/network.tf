@@ -275,6 +275,7 @@ resource "aws_security_group" "lambda_egress" {
 
 # sg-rds-proxy: RDS Proxy
 resource "aws_security_group" "rds_proxy" {
+  #checkov:skip=CKV2_AWS_5:Falso positivo Checkov; el Security Group esta adjunto a aws_db_proxy.main en database.tf
   name        = "${local.name}-sg-rds-proxy"
   description = "RDS Proxy — acepta 5432 desde Lambdas"
   vpc_id      = aws_vpc.main.id

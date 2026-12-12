@@ -979,9 +979,10 @@ resource "aws_iam_role_policy" "scheduler" {
 }
 
 resource "aws_scheduler_schedule" "this" {
-  for_each   = local.schedules
-  name       = "${local.name}-${each.key}-${each.value.name}"
-  group_name = aws_scheduler_schedule_group.main.name
+  for_each    = local.schedules
+  name        = "${local.name}-${each.key}-${each.value.name}"
+  group_name  = aws_scheduler_schedule_group.main.name
+  kms_key_arn = aws_kms_key.main.arn
 
   flexible_time_window {
     mode = "OFF"

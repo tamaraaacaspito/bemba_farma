@@ -20,6 +20,9 @@ locals {
 # ─── CLAVE KMS PRIMARIA DEL ESTADO ───────────────────────────────────────────
 
 data "aws_iam_policy_document" "tfstate_kms" {
+  #checkov:skip=CKV_AWS_109:KMS key policy requiere administracion de root y resource "*" por diseno de AWS KMS
+  #checkov:skip=CKV_AWS_111:KMS key policy requiere resource "*" para referirse a la propia llave KMS
+  #checkov:skip=CKV_AWS_356:AWS KMS key policy exige "*" en Resource (aplica unicamente a esta llave)
   statement {
     sid       = "AllowAccountRootAdministration"
     effect    = "Allow"
@@ -97,6 +100,8 @@ resource "aws_kms_alias" "tfstate" {
 # ─── BUCKET DE LOGS DE ACCESO AL ESTADO (REGION PRIMARIA) ────────────────────
 
 resource "aws_s3_bucket" "tfstate_logs" {
+  #checkov:skip=CKV2_AWS_62:Bucket de logs de estado Terraform sin event notifications por diseno
+  #checkov:skip=CKV_AWS_144:Logs de acceso del bucket de estado no requieren CRR
   bucket        = local.logs_bucket_name
   force_destroy = !var.enable_deletion_protection
 
@@ -218,6 +223,7 @@ resource "aws_s3_bucket_policy" "tfstate_logs" {
 # Bloqueo nativo de S3 (use_lockfile = true en backend.hcl; requiere Terraform >= 1.10)
 
 resource "aws_s3_bucket" "tfstate" {
+  #checkov:skip=CKV2_AWS_62:Bucket de estado remoto Terraform sin event notifications por diseno
   bucket        = local.state_bucket_name
   force_destroy = !var.enable_deletion_protection
 
@@ -359,6 +365,9 @@ resource "aws_s3_bucket_policy" "tfstate" {
 # ─── REPLICACION DR DEL ESTADO EN REGION SECUNDARIA (SOLO PRODUCCION) ────────
 
 data "aws_iam_policy_document" "tfstate_kms_dr" {
+  #checkov:skip=CKV_AWS_109:KMS key policy DR requiere administracion de root y resource "*" por diseno de AWS KMS
+  #checkov:skip=CKV_AWS_111:KMS key policy DR requiere resource "*" para referirse a la propia llave KMS
+  #checkov:skip=CKV_AWS_356:AWS KMS key policy DR exige "*" en Resource (aplica unicamente a esta llave)
   count = var.enable_state_replication ? 1 : 0
 
   statement {
@@ -440,6 +449,8 @@ resource "aws_kms_alias" "tfstate_dr" {
 }
 
 resource "aws_s3_bucket" "tfstate_dr_logs" {
+  #checkov:skip=CKV2_AWS_62:Bucket de logs DR del estado Terraform sin event notifications por diseno
+  #checkov:skip=CKV_AWS_144:Bucket de logs DR no requiere replicacion de retorno
   count         = var.enable_state_replication ? 1 : 0
   provider      = aws.dr
   bucket        = local.dr_logs_name
@@ -574,6 +585,7 @@ resource "aws_s3_bucket_policy" "tfstate_dr_logs" {
 }
 
 resource "aws_s3_bucket" "tfstate_dr" {
+  #checkov:skip=CKV2_AWS_62:Bucket replica DR del estado Terraform sin event notifications por diseno
   count         = var.enable_state_replication ? 1 : 0
   provider      = aws.dr
   bucket        = local.dr_bucket_name
