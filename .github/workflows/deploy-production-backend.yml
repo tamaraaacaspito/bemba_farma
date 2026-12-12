@@ -9,6 +9,10 @@ on:
         description: Confirmar ejecucion del flujo de produccion (requiere aprobacion de entorno)
         type: boolean
         default: false
+      deploy_app01_image:
+        description: Construir y publicar imagen ARM64 de APP-01 en ECR; desmarcar en el primer despliegue, antes de que exista el repositorio
+        type: boolean
+        default: true
       rollback_image_digest:
         description: Opcional. Digest sha256:... existente en ECR para rollback controlado sin rebuild
         type: string
@@ -25,7 +29,7 @@ concurrency:
 jobs:
   build-image:
     name: Build & Push APP-01 Prod (ARM64 + Digest Inmutable)
-    if: github.ref == 'refs/heads/main' && inputs.confirm_deploy
+    if: github.ref == 'refs/heads/main' && inputs.confirm_deploy && (inputs.deploy_app01_image || inputs.rollback_image_digest != '')
     runs-on: ubuntu-latest
     environment: prod-plan
     outputs:
@@ -90,7 +94,7 @@ jobs:
   plan:
     name: Terraform Plan (prod)
     needs: [build-image]
-    if: github.ref == 'refs/heads/main' && inputs.confirm_deploy
+    if: always() && (needs.build-image.result == 'success' || needs.build-image.result == 'skipped') && github.ref == 'refs/heads/main' && inputs.confirm_deploy
     runs-on: ubuntu-latest
     environment: prod-plan
     env:
@@ -144,12 +148,18 @@ jobs:
         run: terraform -chdir=iac validate
 
       - name: Plan con digest inmutable de APP-01
-        run: >
-          terraform -chdir=iac plan -input=false
-          -var-file="production.tfvars"
-          -var="app_image_uri=${{ needs.build-image.outputs.image_uri }}"
-          -var='app_container_command=[]'
-          -out=tfplan
+        shell: bash
+        run: |
+          IMAGE_URI="${{ needs.build-image.outputs.image_uri }}"
+          if [ -n "$IMAGE_URI" ]; then
+            terraform -chdir=iac plan -input=false \
+              -var-file="production.tfvars" \
+              -var="app_image_uri=${IMAGE_URI}" \
+              -var='app_container_command=[]' \
+              -out=tfplan
+          else
+            terraform -chdir=iac plan -input=false -var-file="production.tfvars" -out=tfplan
+          fi
 
       - name: Exportar resumen legible del plan para revision
         run: |
@@ -172,7 +182,7 @@ jobs:
 
   apply:
     name: Terraform Apply (Solo Plan Aprobado - prod)
-    needs: [build-image, plan]
+    needs: [plan]
     if: github.ref == 'refs/heads/main' && inputs.confirm_deploy
     runs-on: ubuntu-latest
     # Configurar Required Reviewers en GitHub Environment "prod"
