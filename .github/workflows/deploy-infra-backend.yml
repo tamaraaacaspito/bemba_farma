@@ -213,7 +213,7 @@ jobs:
   apply:
     name: Terraform Apply (Solo Plan Aprobado - ${{ inputs.environment }})
     needs: [plan]
-    if: inputs.confirm_deploy && ((inputs.environment == 'dev' && github.ref == 'refs/heads/development') || (inputs.environment == 'prod' && github.ref == 'refs/heads/main'))
+    if: always() && needs.plan.result == 'success' && inputs.confirm_deploy && ((inputs.environment == 'dev' && github.ref == 'refs/heads/development') || (inputs.environment == 'prod' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     # Configurar Required Reviewers en GitHub Environment "prod"
     environment: ${{ inputs.environment }}
