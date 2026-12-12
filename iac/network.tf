@@ -606,9 +606,15 @@ resource "aws_vpc_endpoint" "secretsmanager" {
 
 data "aws_iam_policy_document" "vpce_s3" {
   statement {
-    sid     = "AppDocuments"
-    effect  = "Allow"
-    actions = ["s3:GetObject", "s3:PutObject"]
+    sid    = "AppDocuments"
+    effect = "Allow"
+    actions = [
+      "s3:GetObject",
+      "s3:PutObject",
+      "s3:AbortMultipartUpload",
+      "s3:GetObjectLegalHold",
+      "s3:PutObjectLegalHold"
+    ]
     resources = [
       "${aws_s3_bucket.docs.arn}/comprobantes/*",
       "${aws_s3_bucket.docs.arn}/guias/*",
@@ -619,6 +625,22 @@ data "aws_iam_policy_document" "vpce_s3" {
       "${aws_s3_bucket.docs.arn}/docs/gestion/*",
       "${aws_s3_bucket.docs.arn}/evidencias/*"
     ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:PrincipalAccount"
+      values   = [local.account_id]
+    }
+  }
+
+  statement {
+    sid       = "AppDocumentsList"
+    effect    = "Allow"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.docs.arn]
     principals {
       type        = "*"
       identifiers = ["*"]
