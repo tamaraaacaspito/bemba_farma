@@ -193,6 +193,7 @@ data "aws_iam_policy_document" "app01_task" {
       "cognito-idp:AdminCreateUser",
       "cognito-idp:AdminUpdateUserAttributes",
       "cognito-idp:AdminDisableUser",
+      "cognito-idp:AdminUserGlobalSignOut",
       "cognito-idp:AdminEnableUser",
       "cognito-idp:AdminDeleteUser",
       "cognito-idp:AdminAddUserToGroup",
