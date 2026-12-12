@@ -8,9 +8,9 @@
 # Secreto SQL para el motor PostgreSQL (Proxy lo usa para autenticar)
 
 resource "aws_secretsmanager_secret" "db_master" {
-  #checkov:skip=CKV2_AWS_57:Secreto maestro solo para bootstrap RDS Proxy; APP-01 y Lambdas usan autenticacion IAM
+  #checkov:skip=CKV2_AWS_57:Secreto maestro reservado a administracion y migraciones; APP-01 y Lambdas usan IAM con secretos por usuario
   name                    = "${local.name}/rds/master"
-  description             = "Credenciales maestras RDS PostgreSQL — solo usadas por RDS Proxy"
+  description             = "Credenciales maestras RDS PostgreSQL para administracion y migraciones"
   kms_key_id              = aws_kms_key.main.arn
   recovery_window_in_days = 7
 
@@ -22,6 +22,49 @@ resource "aws_secretsmanager_secret" "db_master" {
       region     = "us-west-2"
       kms_key_id = aws_kms_key.dr[0].arn
     }
+  }
+}
+
+locals {
+  db_proxy_users = toset([local.app_db_user, local.db_user_pagos, local.db_user_fiscal, local.db_user_jobs])
+}
+
+resource "aws_secretsmanager_secret" "db_users" {
+  #checkov:skip=CKV2_AWS_57:La contrasena la consume solo RDS Proxy; los clientes se autentican con IAM
+  for_each                = local.db_proxy_users
+  name                    = "${local.name}/rds/users/${each.key}"
+  description             = "Credencial de ${each.key} para RDS Proxy"
+  kms_key_id              = aws_kms_key.main.arn
+  recovery_window_in_days = 7
+
+  tags = { Name = "${local.name}-secret-db-${each.key}" }
+
+  dynamic "replica" {
+    for_each = var.enable_dr_replicas ? [1] : []
+    content {
+      region     = "us-west-2"
+      kms_key_id = aws_kms_key.dr[0].arn
+    }
+  }
+}
+
+data "aws_secretsmanager_random_password" "db_users" {
+  for_each            = local.db_proxy_users
+  password_length     = 32
+  exclude_punctuation = true
+}
+
+# La migracion SQL crea cada usuario con la contrasena de su secreto.
+resource "aws_secretsmanager_secret_version" "db_users" {
+  for_each  = local.db_proxy_users
+  secret_id = aws_secretsmanager_secret.db_users[each.key].id
+  secret_string = jsonencode({
+    username = each.key
+    password = data.aws_secretsmanager_random_password.db_users[each.key].random_password
+  })
+
+  lifecycle {
+    ignore_changes = [secret_string]
   }
 }
 
@@ -452,7 +495,10 @@ data "aws_iam_policy_document" "rds_proxy_policy" {
       "secretsmanager:GetSecretValue",
       "secretsmanager:DescribeSecret"
     ]
-    resources = [aws_secretsmanager_secret.db_master.arn]
+    resources = concat(
+      [aws_secretsmanager_secret.db_master.arn],
+      [for secret in aws_secretsmanager_secret.db_users : secret.arn]
+    )
   }
 
   statement {
@@ -489,14 +535,24 @@ resource "aws_db_proxy" "main" {
 
   auth {
     auth_scheme = "SECRETS"
-    description = "Credenciales maestras para Proxy→Engine"
+    description = "Credenciales maestras para administracion"
     iam_auth    = "REQUIRED" # IAM auth obligatorio (D02)
     secret_arn  = aws_secretsmanager_secret.db_master.arn
   }
 
+  dynamic "auth" {
+    for_each = aws_secretsmanager_secret.db_users
+    content {
+      auth_scheme = "SECRETS"
+      description = "Usuario ${auth.key}"
+      iam_auth    = "REQUIRED"
+      secret_arn  = auth.value.arn
+    }
+  }
+
   tags = { Name = "${local.name}-rds-proxy" }
 
-  depends_on = [aws_secretsmanager_secret_version.db_master]
+  depends_on = [aws_secretsmanager_secret_version.db_master, aws_secretsmanager_secret_version.db_users]
 }
 
 resource "aws_db_proxy_default_target_group" "main" {
