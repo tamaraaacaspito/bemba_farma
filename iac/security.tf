@@ -423,6 +423,41 @@ resource "aws_wafv2_web_acl" "regional" {
     }
   }
 
+  rule {
+    name     = "RatePublic"
+    priority = 5
+    action {
+      block {}
+    }
+    statement {
+      rate_based_statement {
+        limit              = var.waf_public_rate_limit
+        aggregate_key_type = "IP"
+        scope_down_statement {
+          not_statement {
+            statement {
+              regex_match_statement {
+                regex_string = "(^|/)webhooks(/|$)"
+                field_to_match {
+                  uri_path {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${local.name}-waf-reg-rate-public"
+      sampled_requests_enabled   = true
+    }
+  }
+
   visibility_config {
     cloudwatch_metrics_enabled = true
     metric_name                = "${local.name}-waf-regional"
@@ -520,6 +555,25 @@ resource "aws_wafv2_web_acl" "global" {
     visibility_config {
       cloudwatch_metrics_enabled = true
       metric_name                = "${local.name}-waf-cf-rate"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  rule {
+    name     = "RatePublic"
+    priority = 4
+    action {
+      block {}
+    }
+    statement {
+      rate_based_statement {
+        limit              = var.waf_public_rate_limit
+        aggregate_key_type = "IP"
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${local.name}-waf-cf-rate-public"
       sampled_requests_enabled   = true
     }
   }
@@ -750,6 +804,15 @@ variable "waf_rate_limit" {
   validation {
     condition     = var.waf_rate_limit >= 100 && floor(var.waf_rate_limit) == var.waf_rate_limit
     error_message = "El limite WAF debe ser un entero de al menos 100."
+  }
+}
+variable "waf_public_rate_limit" {
+  description = "Solicitudes por IP en ventana de cinco minutos para todo el trafico publico; el webhook de pagos queda excluido."
+  type        = number
+  default     = 5000
+  validation {
+    condition     = var.waf_public_rate_limit >= 100 && floor(var.waf_public_rate_limit) == var.waf_public_rate_limit
+    error_message = "El limite WAF publico debe ser un entero de al menos 100."
   }
 }
 variable "waf_cognito_rate_limit" {
