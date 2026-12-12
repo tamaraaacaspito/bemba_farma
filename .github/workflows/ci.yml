@@ -1,6 +1,6 @@
-name: CI - IaC Terraform y Checkov
+name: CI - Validacion Integral (IaC + Backend + Frontends)
 
-run-name: ${{ github.actor }} - Validando IaC (Terraform + Tests + Checkov)
+run-name: ${{ github.actor }} - CI Integral (Terraform + Checkov + Backend + SPAs)
 
 on:
   push:
@@ -10,21 +10,11 @@ on:
       - 'fix/**'
       - development
       - main
-    paths:
-      - 'iac/**'
-      - 'frontend/**'
-      - 'web-ecommerce/**'
-      - '.github/workflows/**'
   pull_request:
     branches:
       - development
       - main
       - 'feat/**'
-    paths:
-      - 'iac/**'
-      - 'frontend/**'
-      - 'web-ecommerce/**'
-      - '.github/workflows/**'
 
 permissions:
   contents: read
@@ -99,3 +89,58 @@ jobs:
         with:
           sarif_file: checkov-results.sarif
           category: checkov-iac
+
+  backend:
+    name: Backend Node.js (pruebas unitarias y contratos)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      NODE_ENV: test
+      JWT_SECRET: ci-test-secret-not-for-production
+      DB_PASSWORD: ci-test-password
+      DB_IAM_AUTH: "false"
+      DB_SSL: "false"
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Ejecutar pruebas unitarias y de contratos
+        run: npm test
+
+  frontends:
+    name: Compilar SPAs (/interno/ y /)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Compilar SPA interna (/interno/)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          grep -q "/interno/assets/" dist/index.html
+
+      - name: Compilar SPA e-commerce (/)
+        working-directory: web-ecommerce
+        run: |
+          npm ci
+          npm run build
+          grep -q 'href="/assets/' dist/index.html

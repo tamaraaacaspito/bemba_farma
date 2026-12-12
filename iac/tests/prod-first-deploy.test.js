@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const wf = fs.readFileSync(path.resolve(__dirname, '..', '..', '.github', 'workflows', 'deploy-production-backend.yml'), 'utf8');
+const wf = fs.readFileSync(path.resolve(__dirname, '..', '..', '.github', 'workflows', 'deploy-infra-backend.yml'), 'utf8');
 
 test('production can run its first plan before the ECR repository exists', () => {
   assert.match(wf, /deploy_app01_image:\s*\n\s*description:[^\n]*\n\s*type: boolean/);

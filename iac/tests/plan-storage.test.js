@@ -5,8 +5,7 @@ const path = require('node:path');
 
 const repo = path.resolve(__dirname, '..', '..');
 const files = [
-  '.github/workflows/deploy-staging-backend.yml',
-  '.github/workflows/deploy-production-backend.yml',
+  '.github/workflows/deploy-infra-backend.yml',
   'iac/cicd/app01-build-and-deploy.proposed.yml',
 ];
 
@@ -20,9 +19,7 @@ test('the binary plan travels through the encrypted state bucket, not GitHub art
 });
 
 test('plan artifacts include the hidden .build packages needed by apply', () => {
-  for (const file of files.slice(0, 2)) {
-    const step = fs.readFileSync(path.join(repo, file), 'utf8').split('uses: actions/upload-artifact@v4')[1].split('\n      - ')[0];
-    assert.match(step, /iac\/\.build\/\*\*/, file);
-    assert.match(step, /include-hidden-files:\s*true/, file);
-  }
+  const step = fs.readFileSync(path.join(repo, files[0]), 'utf8').split('uses: actions/upload-artifact@v4')[1].split('\n      - ')[0];
+  assert.match(step, /iac\/\.build\/\*\*/, files[0]);
+  assert.match(step, /include-hidden-files:\s*true/, files[0]);
 });

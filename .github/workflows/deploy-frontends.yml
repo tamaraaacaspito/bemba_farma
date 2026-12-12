@@ -1,12 +1,20 @@
-name: Deploy Production - Frontends SPA (prod)
+name: Deploy - Frontends SPA (/ y /interno/)
 
-run-name: ${{ github.actor }} - Desplegando SPAs a Producción
+run-name: ${{ github.actor }} - Desplegando SPAs (${{ inputs.environment }})
 
 on:
   workflow_dispatch:
     inputs:
+      environment:
+        description: Entorno destino (dev desde development, prod desde main)
+        required: true
+        type: choice
+        default: dev
+        options:
+          - dev
+          - prod
       confirm_deploy:
-        description: Confirmar despliegue de ambas SPAs en produccion (requiere aprobacion)
+        description: Confirmar despliegue de ambas SPAs en S3 + CloudFront
         type: boolean
         default: false
 
@@ -15,16 +23,16 @@ permissions:
   id-token: write
 
 concurrency:
-  group: frontend-prod
+  group: frontend-${{ inputs.environment }}
   cancel-in-progress: false
 
 jobs:
-  desplegar-frontends-prod:
-    name: Compilar y publicar SPAs (/ y /interno/) en S3 + CloudFront (prod)
-    if: github.ref == 'refs/heads/main' && inputs.confirm_deploy
+  desplegar-frontends:
+    name: Compilar y publicar SPAs (/ y /interno/) en S3 + CloudFront (${{ inputs.environment }})
+    if: inputs.confirm_deploy && ((inputs.environment == 'dev' && github.ref == 'refs/heads/development') || (inputs.environment == 'prod' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     # Configurar Required Reviewers en GitHub Environment "prod"
-    environment: prod
+    environment: ${{ inputs.environment }}
     steps:
       - name: Checkout del repositorio
         uses: actions/checkout@v4
@@ -35,17 +43,23 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Instalar Terraform para leer outputs del stack prod
+      - name: Instalar Terraform para leer outputs del stack
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.10.5
 
-      - name: Leer buckets S3 y CloudFront desde el estado remoto prod
+      - name: Leer buckets S3 y CloudFront desde el estado remoto
         id: tf_out
+        shell: bash
         run: |
+          if [ "${{ inputs.environment }}" = "prod" ]; then
+            STATE_KEY="bembafarma/prod/terraform.tfstate"
+          else
+            STATE_KEY="lab09/dev/terraform.tfstate"
+          fi
           terraform -chdir=iac init -input=false \
             -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
-            -backend-config="key=bembafarma/prod/terraform.tfstate" \
+            -backend-config="key=${STATE_KEY}" \
             -backend-config="region=${{ vars.AWS_REGION }}" \
             -backend-config="encrypt=true" \
             -backend-config="kms_key_id=${{ vars.TF_STATE_KMS_KEY_ARN }}" \

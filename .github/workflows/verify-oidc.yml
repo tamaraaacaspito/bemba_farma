@@ -1,7 +1,19 @@
-name: Verify OIDC
+name: Verify - OIDC y Credenciales AWS
+
+run-name: ${{ github.actor }} - Verificando OIDC (${{ inputs.environment }})
 
 on:
   workflow_dispatch:
+    inputs:
+      environment:
+        description: Entorno GitHub a validar (dev, prod-plan o prod)
+        required: true
+        type: choice
+        default: dev
+        options:
+          - dev
+          - prod-plan
+          - prod
 
 permissions:
   id-token: write
@@ -9,8 +21,9 @@ permissions:
 
 jobs:
   verify:
+    name: Validar token OIDC y sts get-caller-identity (${{ inputs.environment }})
     runs-on: ubuntu-latest
-    environment: dev
+    environment: ${{ inputs.environment }}
     steps:
       - uses: actions/checkout@v4
 
