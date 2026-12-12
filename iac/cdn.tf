@@ -98,6 +98,21 @@ resource "aws_cloudfront_function" "deny_documents" {
   JS
 }
 
+# Las rutas publicas de documentos no existen como claves en S3: se quita el
+# prefijo de ruta para llegar a comprobantes/, guias/, evidencias/ o fichas/.
+resource "aws_cloudfront_function" "docs_rewrite" {
+  name    = "${local.name}-docs-rewrite"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code    = <<-JS
+    function handler(event) {
+      var request = event.request;
+      request.uri = request.uri.replace(/^\/(docs\/(clientes|gestion)|documentos-(clientes|internos))(?=\/)/, '');
+      return request;
+    }
+  JS
+}
+
 resource "aws_cloudfront_response_headers_policy" "security_headers" {
   name    = "${local.name}-security-headers"
   comment = "Cabeceras de seguridad HTTP para SPA e-commerce, interno y documentos (CKV2_AWS_32)"
@@ -281,12 +296,9 @@ resource "aws_cloudfront_distribution" "main" {
       response_headers_policy_id = aws_cloudfront_response_headers_policy.security_headers.id
       trusted_key_groups         = var.cloudfront_signing_public_key_pem == null ? [] : [aws_cloudfront_key_group.documents[0].id]
 
-      dynamic "function_association" {
-        for_each = var.cloudfront_signing_public_key_pem == null ? [1] : []
-        content {
-          event_type   = "viewer-request"
-          function_arn = aws_cloudfront_function.deny_documents.arn
-        }
+      function_association {
+        event_type   = "viewer-request"
+        function_arn = var.cloudfront_signing_public_key_pem == null ? aws_cloudfront_function.deny_documents.arn : aws_cloudfront_function.docs_rewrite.arn
       }
       forwarded_values {
         query_string = false
