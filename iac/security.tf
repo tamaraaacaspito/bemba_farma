@@ -470,18 +470,73 @@ resource "aws_wafv2_web_acl_logging_configuration" "regional" {
   resource_arn            = aws_wafv2_web_acl.regional.arn
 }
 
-# ─── WAF GLOBAL (CloudFront) — scope CLOUDFRONT, debe estar en us-east-1 ─────
-# Nota: si var.aws_region != us-east-1, este recurso falla.
-# Para multi-región se necesita un provider alias us-east-1; en dev usamos us-east-1.
+# ─── WAF GLOBAL (CloudFront) — scope CLOUDFRONT, siempre en us-east-1 ───────
+# AWS exige que los recursos WAFv2 con scope CLOUDFRONT y su log group vivan
+# en us-east-1, independientemente de la region primaria (var.aws_region).
+
+data "aws_iam_policy_document" "waf_global_kms" {
+  #checkov:skip=CKV_AWS_109:KMS key policy requiere administracion de root y resource "*" por diseno de AWS KMS
+  #checkov:skip=CKV_AWS_111:KMS key policy requiere resource "*" para referirse a la propia llave KMS
+  #checkov:skip=CKV_AWS_356:AWS KMS key policy exige "*" en Resource (aplica unicamente a esta llave)
+  statement {
+    sid       = "AccountAdministration"
+    effect    = "Allow"
+    actions   = ["kms:*"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${local.account_id}:root"]
+    }
+  }
+
+  statement {
+    sid    = "AllowCloudWatchLogsUsEast1"
+    effect = "Allow"
+    actions = [
+      "kms:Encrypt*",
+      "kms:Decrypt*",
+      "kms:ReEncrypt*",
+      "kms:GenerateDataKey*",
+      "kms:Describe*"
+    ]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["logs.us-east-1.amazonaws.com"]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "kms:EncryptionContext:aws:logs:arn"
+      values   = ["arn:aws:logs:us-east-1:${local.account_id}:*"]
+    }
+  }
+}
+
+resource "aws_kms_key" "waf_global" {
+  provider                = aws.us_east_1
+  description             = "${local.name} KMS key para logs de WAF Global en us-east-1"
+  deletion_window_in_days = 30
+  enable_key_rotation     = true
+  policy                  = data.aws_iam_policy_document.waf_global_kms.json
+  tags                    = { Name = "${local.name}-kms-waf-global" }
+}
+
+resource "aws_kms_alias" "waf_global" {
+  provider      = aws.us_east_1
+  name          = "alias/${local.name}-waf-global"
+  target_key_id = aws_kms_key.waf_global.key_id
+}
 
 resource "aws_cloudwatch_log_group" "waf_global" {
+  provider          = aws.us_east_1
   name              = "aws-waf-logs-${local.name}-global"
   retention_in_days = 365
-  kms_key_id        = aws_kms_key.main.arn
+  kms_key_id        = aws_kms_key.waf_global.arn
   tags              = { Name = "aws-waf-logs-${local.name}-global" }
 }
 
 resource "aws_wafv2_web_acl" "global" {
+  provider    = aws.us_east_1
   name        = "${local.name}-waf-global"
   description = "WAF GLOBAL - protege CloudFront en rutas internas"
   scope       = "CLOUDFRONT"
@@ -586,6 +641,7 @@ resource "aws_wafv2_web_acl" "global" {
 }
 
 resource "aws_wafv2_web_acl_logging_configuration" "global" {
+  provider                = aws.us_east_1
   log_destination_configs = [aws_cloudwatch_log_group.waf_global.arn]
   resource_arn            = aws_wafv2_web_acl.global.arn
 }
