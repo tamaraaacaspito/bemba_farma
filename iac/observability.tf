@@ -348,8 +348,8 @@ resource "aws_cloudwatch_metric_alarm" "alb_5xx_rate" {
   alarm_name          = "${local.name}-alb-5xx-rate-alarm"
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = 1
-  threshold           = 1
-  alarm_description   = "Alerta si los errores 5xx del ALB interno superan 1% en 5 minutos"
+  threshold           = 0.5
+  alarm_description   = "Alerta si los errores 5xx del ALB interno superan 0.5% en 5 minutos"
   treat_missing_data  = "notBreaching"
   actions_enabled     = true
   alarm_actions       = [aws_sns_topic.alerts.arn]
