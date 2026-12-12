@@ -108,7 +108,7 @@ iac/
 1. Bucket S3 para el estado remoto de Terraform (con cifrado, versionado y bloqueo de acceso público).
 2. Proveedor OIDC de GitHub registrado en AWS IAM y un rol IAM para GitHub Actions.
 3. Entorno `dev` configurado en GitHub con:
-   - Variables: `AWS_REGION` (`us-east-1`), `AWS_ROLE_ARN`, `TF_STATE_BUCKET`.
+   - Variables: `AWS_REGION` (`us-east-1`), `AWS_ROLE_ARN`, `TF_STATE_BUCKET`, `TF_STATE_KMS_KEY_ARN` (`kms_key_id` de la salida `backend_hcl_template` del bootstrap).
    - Secret: `TF_VAR_db_password` (la variable `db_password` es sensible y no tiene valor por defecto).
 
 > Los workflows `deploy` y `destroy` pasan ese secreto a Terraform y fijan `TF_VAR_enable_deletion_protection=false` para que el destroy de staging funcione. Si el secreto falta, el workflow se detiene antes de `init`.

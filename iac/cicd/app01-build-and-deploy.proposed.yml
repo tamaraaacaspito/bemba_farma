@@ -135,6 +135,7 @@ jobs:
           -backend-config="key=bembafarma/${{ inputs.environment }}/terraform.tfstate"
           -backend-config="region=${{ vars.AWS_REGION }}"
           -backend-config="encrypt=true"
+          -backend-config="kms_key_id=${{ vars.TF_STATE_KMS_KEY_ARN }}"
           -backend-config="use_lockfile=true"
 
       - name: Terraform Validate
@@ -202,6 +203,7 @@ jobs:
           -backend-config="key=bembafarma/${{ inputs.environment }}/terraform.tfstate"
           -backend-config="region=${{ vars.AWS_REGION }}"
           -backend-config="encrypt=true"
+          -backend-config="kms_key_id=${{ vars.TF_STATE_KMS_KEY_ARN }}"
           -backend-config="use_lockfile=true"
 
       - name: Aplicar exclusivamente el plan aprobado (sin comandos aws ecs)

@@ -48,6 +48,7 @@ jobs:
             -backend-config="key=bembafarma/prod/terraform.tfstate" \
             -backend-config="region=${{ vars.AWS_REGION }}" \
             -backend-config="encrypt=true" \
+            -backend-config="kms_key_id=${{ vars.TF_STATE_KMS_KEY_ARN }}" \
             -backend-config="use_lockfile=true"
           echo "web_ecommerce_bucket=$(terraform -chdir=iac output -raw s3_web_ecommerce_bucket)" >> "$GITHUB_OUTPUT"
           echo "web_interno_bucket=$(terraform -chdir=iac output -raw s3_web_interno_bucket)" >> "$GITHUB_OUTPUT"
