@@ -12,6 +12,11 @@ output "cloudfront_domain_name" {
   value       = aws_cloudfront_distribution.main.domain_name
 }
 
+output "cloudfront_distribution_id" {
+  description = "ID de la distribucion de CloudFront para invalidaciones de SPA"
+  value       = aws_cloudfront_distribution.main.id
+}
+
 output "api_url" {
   description = "URL del API Gateway REST regional"
   value       = aws_api_gateway_stage.main.invoke_url

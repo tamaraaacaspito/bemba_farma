@@ -7,6 +7,9 @@
 # ─── BUCKET DE LOGS DE ACCESO (target de access logging de los demás buckets) ─
 
 resource "aws_s3_bucket" "logs" {
+  #checkov:skip=CKV_AWS_145:S3 y CloudFront solo entregan access logs a buckets con SSE-S3 (AES256)
+  #checkov:skip=CKV2_AWS_62:Bucket de logs sin notificaciones S3; auditoria centralizada en CloudWatch/CloudTrail
+  #checkov:skip=CKV_AWS_144:CRR selectivo en V6 aplica a docs y tfstate, no a buckets de logs
   bucket        = "${local.name}-access-logs-${local.account_id}"
   force_destroy = !var.enable_deletion_protection
   tags          = { Name = "${local.name}-access-logs" }
@@ -14,6 +17,7 @@ resource "aws_s3_bucket" "logs" {
 
 # Requerido para que CloudFront Standard Logging escriba ACLs en el bucket de logs
 resource "aws_s3_bucket_ownership_controls" "logs" {
+  #checkov:skip=CKV2_AWS_65:CloudFront Standard Logging exige BucketOwnerPreferred (ACLs habilitadas) para escribir logs
   bucket = aws_s3_bucket.logs.id
   rule {
     object_ownership = "BucketOwnerPreferred"
@@ -32,8 +36,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "logs" {
   bucket = aws_s3_bucket.logs.id
   rule {
     apply_server_side_encryption_by_default {
-      kms_master_key_id = aws_kms_key.main.arn
-      sse_algorithm     = "aws:kms"
+      sse_algorithm = "AES256"
     }
   }
 }
@@ -57,6 +60,105 @@ resource "aws_s3_bucket_lifecycle_configuration" "logs" {
   }
 }
 
+# ─── BUCKET DEDICADO DE ACCESS LOGS DEL ALB INTERNO (CKV_AWS_91) ─────────────
+# AWS Application Load Balancer solo soporta SSE-S3 (AES256) para access logs;
+# SSE-KMS no esta soportado por ELB, por eso se separa de aws_s3_bucket.logs.
+
+data "aws_elb_service_account" "main" {}
+
+resource "aws_s3_bucket" "alb_logs" {
+  #checkov:skip=CKV_AWS_145:AWS ALB access logs solo soportan SSE-S3 (AES256); SSE-KMS no esta soportado por ELB
+  #checkov:skip=CKV2_AWS_62:Bucket de access logs del ALB sin event notifications por diseno
+  #checkov:skip=CKV_AWS_144:CRR selectivo en V6 aplica a docs y tfstate, no a buckets de logs
+  bucket        = "${local.name}-alb-access-logs-${local.account_id}"
+  force_destroy = !var.enable_deletion_protection
+  tags          = { Name = "${local.name}-alb-access-logs" }
+}
+
+resource "aws_s3_bucket_ownership_controls" "alb_logs" {
+  bucket = aws_s3_bucket.alb_logs.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "alb_logs" {
+  bucket                  = aws_s3_bucket.alb_logs.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "alb_logs" {
+  bucket = aws_s3_bucket.alb_logs.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_versioning" "alb_logs" {
+  bucket = aws_s3_bucket.alb_logs.id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_s3_bucket_logging" "alb_logs" {
+  bucket        = aws_s3_bucket.alb_logs.id
+  target_bucket = aws_s3_bucket.logs.id
+  target_prefix = "alb-logs-access/"
+  depends_on    = [aws_s3_bucket_policy.logs_cloudtrail]
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
+  bucket     = aws_s3_bucket.alb_logs.id
+  depends_on = [aws_s3_bucket_versioning.alb_logs]
+
+  rule {
+    id     = "expire-alb-access-logs"
+    status = "Enabled"
+    filter {}
+    expiration { days = var.log_retention_days }
+    noncurrent_version_expiration { noncurrent_days = 30 }
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
+  }
+}
+
+data "aws_iam_policy_document" "alb_logs_policy" {
+  statement {
+    sid       = "DenyNonTLS"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [aws_s3_bucket.alb_logs.arn, "${aws_s3_bucket.alb_logs.arn}/*"]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+
+  statement {
+    sid       = "AllowALBAccessLogsDelivery"
+    effect    = "Allow"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.alb_logs.arn}/alb-int/AWSLogs/${local.account_id}/*"]
+    principals {
+      type        = "AWS"
+      identifiers = [data.aws_elb_service_account.main.arn]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "alb_logs" {
+  bucket = aws_s3_bucket.alb_logs.id
+  policy = data.aws_iam_policy_document.alb_logs_policy.json
+}
+
 # ─── HELPER LOCAL: política de bucket con logging → logs bucket ───────────────
 # Reutilizado por los 3 buckets principales
 
@@ -70,6 +172,8 @@ locals {
 # ─── BUCKET WEB E-COMMERCE (SPA B2C/B2B — origen CloudFront) ─────────────────
 
 resource "aws_s3_bucket" "web_ecommerce" {
+  #checkov:skip=CKV2_AWS_62:Bucket SPA estatico sin event notifications por diseno
+  #checkov:skip=CKV_AWS_144:SPAs reconstruibles via CI/CD; CRR selectivo solo para docs y tfstate
   bucket        = "${local.name}-web-ecommerce-${local.account_id}"
   force_destroy = !var.enable_deletion_protection
   tags          = merge(local.common_bucket_tags, { Name = "${local.name}-web-ecommerce" })
@@ -102,6 +206,7 @@ resource "aws_s3_bucket_logging" "web_ecommerce" {
   bucket        = aws_s3_bucket.web_ecommerce.id
   target_bucket = aws_s3_bucket.logs.id
   target_prefix = "web-ecommerce/"
+  depends_on    = [aws_s3_bucket_policy.logs_cloudtrail]
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "web_ecommerce" {
@@ -119,6 +224,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "web_ecommerce" {
 # ─── BUCKET WEB INTERNO (SPA sistema interno — origen CloudFront /interno/*) ──
 
 resource "aws_s3_bucket" "web_interno" {
+  #checkov:skip=CKV2_AWS_62:Bucket SPA interno estatico sin event notifications por diseno
+  #checkov:skip=CKV_AWS_144:SPAs reconstruibles via CI/CD; CRR selectivo solo para docs y tfstate
   bucket        = "${local.name}-web-interno-${local.account_id}"
   force_destroy = !var.enable_deletion_protection
   tags          = merge(local.common_bucket_tags, { Name = "${local.name}-web-interno" })
@@ -151,6 +258,7 @@ resource "aws_s3_bucket_logging" "web_interno" {
   bucket        = aws_s3_bucket.web_interno.id
   target_bucket = aws_s3_bucket.logs.id
   target_prefix = "web-interno/"
+  depends_on    = [aws_s3_bucket_policy.logs_cloudtrail]
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "web_interno" {
@@ -169,6 +277,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "web_interno" {
 # Prefijos: fichas/, cotizaciones/, guias/, reportes/, comprobantes/
 
 resource "aws_s3_bucket" "docs" {
+  #checkov:skip=CKV2_AWS_62:El flujo asincrono de V6 usa Outbox -> SQS, no notificaciones S3
   bucket        = "${local.name}-docs-${local.account_id}"
   force_destroy = !var.enable_deletion_protection
   tags          = merge(local.common_bucket_tags, { Name = "${local.name}-docs" })
@@ -205,6 +314,7 @@ resource "aws_s3_bucket_logging" "docs" {
   bucket        = aws_s3_bucket.docs.id
   target_bucket = aws_s3_bucket.logs.id
   target_prefix = "docs/"
+  depends_on    = [aws_s3_bucket_policy.logs_cloudtrail]
 }
 
 locals {
@@ -328,7 +438,127 @@ locals {
   docs_replicated_prefixes = ["comprobantes/", "guias/", "evidencias/"]
 }
 
+resource "aws_s3_bucket" "logs_dr" {
+  #checkov:skip=CKV_AWS_145:S3 y CloudFront solo entregan access logs a buckets con SSE-S3 (AES256)
+  #checkov:skip=CKV2_AWS_62:Bucket de logs de acceso DR sin event notifications por diseno
+  #checkov:skip=CKV_AWS_144:Bucket de logs DR no requiere replicacion de retorno
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  bucket        = "${local.name}-access-logs-dr-${local.account_id}"
+  force_destroy = !var.enable_deletion_protection
+  tags          = merge(local.common_bucket_tags, { Name = "${local.name}-access-logs-dr" })
+}
+
+resource "aws_s3_bucket_ownership_controls" "logs_dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  bucket = aws_s3_bucket.logs_dr[0].id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "logs_dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  bucket                  = aws_s3_bucket.logs_dr[0].id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "logs_dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  bucket = aws_s3_bucket.logs_dr[0].id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_versioning" "logs_dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  bucket = aws_s3_bucket.logs_dr[0].id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "logs_dr" {
+  count      = var.enable_dr_replicas ? 1 : 0
+  provider   = aws.dr
+  bucket     = aws_s3_bucket.logs_dr[0].id
+  depends_on = [aws_s3_bucket_versioning.logs_dr]
+
+  rule {
+    id     = "expire-logs-dr"
+    status = "Enabled"
+    filter {}
+    expiration { days = 365 }
+    noncurrent_version_expiration { noncurrent_days = 30 }
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
+  }
+}
+
+data "aws_iam_policy_document" "logs_dr_policy" {
+  count = var.enable_dr_replicas ? 1 : 0
+
+  statement {
+    sid       = "DenyNonTLS"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [aws_s3_bucket.logs_dr[0].arn, "${aws_s3_bucket.logs_dr[0].arn}/*"]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+
+  statement {
+    sid       = "AllowS3ServerAccessLogsDR"
+    effect    = "Allow"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.logs_dr[0].arn}/docs-dr/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["logging.s3.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = [aws_s3_bucket.docs_dr[0].arn]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "logs_dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+  bucket   = aws_s3_bucket.logs_dr[0].id
+  policy   = data.aws_iam_policy_document.logs_dr_policy[0].json
+}
+
 resource "aws_s3_bucket" "docs_dr" {
+  #checkov:skip=CKV2_AWS_62:Bucket replica DR sin event notifications por diseno
   count    = var.enable_dr_replicas ? 1 : 0
   provider = aws.dr
 
@@ -336,6 +566,16 @@ resource "aws_s3_bucket" "docs_dr" {
   force_destroy       = !var.enable_deletion_protection
   object_lock_enabled = var.enable_object_lock
   tags                = merge(local.common_bucket_tags, { Name = "${local.name}-docs-dr" })
+}
+
+resource "aws_s3_bucket_logging" "docs_dr" {
+  count    = var.enable_dr_replicas ? 1 : 0
+  provider = aws.dr
+
+  bucket        = aws_s3_bucket.docs_dr[0].id
+  target_bucket = aws_s3_bucket.logs_dr[0].id
+  target_prefix = "docs-dr/"
+  depends_on    = [aws_s3_bucket_policy.logs_dr]
 }
 
 resource "aws_s3_bucket_public_access_block" "docs_dr" {
@@ -656,6 +896,45 @@ data "aws_iam_policy_document" "docs_bucket" {
 }
 
 # ─── SQS — q-comprobantes (L19, batch=1, fiscalidad única) ───────────────────
+
+# Eventos que Scheduler no pudo entregar a su destino Lambda. No mezclar con
+# las DLQ de ejecucion asincrona ni con las colas de procesamiento.
+resource "aws_sqs_queue" "scheduler_delivery_dlq" {
+  name                      = "${local.name}-scheduler-delivery-dlq"
+  message_retention_seconds = 1209600 # 14 dias
+  kms_master_key_id         = aws_kms_key.main.arn
+  tags                      = { Name = "${local.name}-scheduler-delivery-dlq" }
+}
+
+resource "aws_sqs_queue" "lambda_async_failures" {
+  name                      = "${local.name}-lambda-async-failures"
+  message_retention_seconds = 1209600 # 14 dias
+  kms_master_key_id         = aws_kms_key.main.arn
+  tags                      = { Name = "${local.name}-lambda-async-failures" }
+}
+
+data "aws_iam_policy_document" "sqs_lambda_async_failures_policy" {
+  statement {
+    sid       = "DenyNonTLS"
+    effect    = "Deny"
+    actions   = ["sqs:*"]
+    resources = [aws_sqs_queue.lambda_async_failures.arn]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_sqs_queue_policy" "lambda_async_failures" {
+  queue_url = aws_sqs_queue.lambda_async_failures.id
+  policy    = data.aws_iam_policy_document.sqs_lambda_async_failures_policy.json
+}
 
 resource "aws_sqs_queue" "comprobantes_dlq" {
   name                      = "${local.name}-q-comprobantes-dlq"

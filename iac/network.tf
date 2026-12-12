@@ -275,8 +275,9 @@ resource "aws_security_group" "lambda_egress" {
 
 # sg-rds-proxy: RDS Proxy
 resource "aws_security_group" "rds_proxy" {
+  #checkov:skip=CKV2_AWS_5:Falso positivo Checkov; el Security Group esta adjunto a aws_db_proxy.main en database.tf
   name        = "${local.name}-sg-rds-proxy"
-  description = "RDS Proxy — acepta 5432 desde Lambdas"
+  description = "RDS Proxy - acepta 5432 desde Lambdas"
   vpc_id      = aws_vpc.main.id
   tags        = { Name = "${local.name}-sg-rds-proxy" }
 }
@@ -284,7 +285,7 @@ resource "aws_security_group" "rds_proxy" {
 # sg-rds: PostgreSQL Engine
 resource "aws_security_group" "rds" {
   name        = "${local.name}-sg-rds"
-  description = "PostgreSQL — acepta 5432 solo desde RDS Proxy"
+  description = "PostgreSQL - acepta 5432 solo desde RDS Proxy"
   vpc_id      = aws_vpc.main.id
   tags        = { Name = "${local.name}-sg-rds" }
 }
@@ -292,7 +293,7 @@ resource "aws_security_group" "rds" {
 # sg-redis: ElastiCache Redis
 resource "aws_security_group" "redis" {
   name        = "${local.name}-sg-redis"
-  description = "Redis — acepta 6379 desde Lambdas cache"
+  description = "Redis - acepta 6379 desde Lambdas cache"
   vpc_id      = aws_vpc.main.id
   tags        = { Name = "${local.name}-sg-redis" }
 }
@@ -300,7 +301,7 @@ resource "aws_security_group" "redis" {
 # sg-vpce: VPC Interface Endpoints (SQS, Secrets Manager)
 resource "aws_security_group" "vpce" {
   name        = "${local.name}-sg-vpce"
-  description = "VPC Interface Endpoints — acepta 443 desde Lambdas"
+  description = "VPC Interface Endpoints - acepta 443 desde Lambdas"
   vpc_id      = aws_vpc.main.id
   tags        = { Name = "${local.name}-sg-vpce" }
 }
@@ -605,9 +606,15 @@ resource "aws_vpc_endpoint" "secretsmanager" {
 
 data "aws_iam_policy_document" "vpce_s3" {
   statement {
-    sid     = "AppDocuments"
-    effect  = "Allow"
-    actions = ["s3:GetObject", "s3:PutObject"]
+    sid    = "AppDocuments"
+    effect = "Allow"
+    actions = [
+      "s3:GetObject",
+      "s3:PutObject",
+      "s3:AbortMultipartUpload",
+      "s3:GetObjectLegalHold",
+      "s3:PutObjectLegalHold"
+    ]
     resources = [
       "${aws_s3_bucket.docs.arn}/comprobantes/*",
       "${aws_s3_bucket.docs.arn}/guias/*",
@@ -618,6 +625,22 @@ data "aws_iam_policy_document" "vpce_s3" {
       "${aws_s3_bucket.docs.arn}/docs/gestion/*",
       "${aws_s3_bucket.docs.arn}/evidencias/*"
     ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:PrincipalAccount"
+      values   = [local.account_id]
+    }
+  }
+
+  statement {
+    sid       = "AppDocumentsList"
+    effect    = "Allow"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.docs.arn]
     principals {
       type        = "*"
       identifiers = ["*"]

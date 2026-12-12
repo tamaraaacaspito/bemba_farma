@@ -1,7 +1,7 @@
 variable "aws_region" {
   description = "Region de AWS para desplegar la infraestructura"
   type        = string
-  default     = "us-east-1"
+  default     = "us-east-2"
 }
 
 variable "prefix" {
@@ -79,8 +79,59 @@ variable "redis_node_type" {
 
 variable "lambda_reserved_concurrency" {
   description = "Concurrencia reservada por funcion Lambda (baja en dev para no exceder cuota de cuenta)"
-  type        = number
-  default     = 1
+  type        = map(number)
+  default = {
+    l01 = 1
+    l02 = 1
+    l03 = 1
+    l04 = 1
+    l05 = 1
+    l06 = 1
+    l07 = 1
+    l08 = 1
+  }
+
+  validation {
+    condition = toset(keys(var.lambda_reserved_concurrency)) == toset(["l01", "l02", "l03", "l04", "l05", "l06", "l07", "l08"]) && alltrue([
+      for value in values(var.lambda_reserved_concurrency) : value >= 1 && value == floor(value)
+    ])
+    error_message = "lambda_reserved_concurrency requiere l01-l08 con enteros mayores o iguales a 1."
+  }
+
+  validation {
+    condition     = sum([for id, value in var.lambda_reserved_concurrency : value if id != "l04"]) <= 100
+    error_message = "Las Lambdas con acceso SQL no pueden reservar mas de 100 ejecuciones en total."
+  }
+}
+
+variable "lambda_sizing" {
+  description = "Memoria MiB y timeout en segundos para cada funcion Lambda."
+  type = map(object({
+    memory_size = number
+    timeout     = number
+  }))
+  default = {
+    l01 = { memory_size = 256, timeout = 29 }
+    l02 = { memory_size = 512, timeout = 300 }
+    l03 = { memory_size = 256, timeout = 50 }
+    l04 = { memory_size = 256, timeout = 55 }
+    l05 = { memory_size = 256, timeout = 55 }
+    l06 = { memory_size = 256, timeout = 55 }
+    l07 = { memory_size = 256, timeout = 55 }
+    l08 = { memory_size = 256, timeout = 240 }
+  }
+
+  validation {
+    condition = toset(keys(var.lambda_sizing)) == toset(["l01", "l02", "l03", "l04", "l05", "l06", "l07", "l08"]) && alltrue([
+      for config in values(var.lambda_sizing) : config.memory_size >= 128 && config.memory_size <= 10240 && config.memory_size == floor(config.memory_size) && config.timeout >= 1 && config.timeout <= 900 && config.timeout == floor(config.timeout)
+    ])
+    error_message = "lambda_sizing requiere l01-l08, memoria entera de 128 a 10240 MiB y timeout entero de 1 a 900 segundos."
+  }
+
+  validation {
+    condition     = try(var.lambda_sizing.l01.timeout <= 29, false)
+    error_message = "El timeout de L01 debe ser como maximo 29 segundos por API Gateway."
+  }
 }
 
 variable "enable_deletion_protection" {
@@ -119,13 +170,41 @@ variable "ecs_memory" {
 }
 
 variable "ecs_desired_count" {
-  description = "Numero de tareas APP-01. En dev 2; en produccion la base del diagrama es 18."
+  description = "Tareas APP-01 al crear el servicio; despues las ajusta el autoescalado."
   type        = number
   default     = 2
 
   validation {
     condition     = var.ecs_desired_count >= 1
     error_message = "ecs_desired_count debe ser al menos 1."
+  }
+}
+
+variable "ecs_min_count" {
+  description = "Minimo de tareas APP-01 para el autoescalado."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.ecs_min_count >= 1
+    error_message = "ecs_min_count debe ser al menos 1."
+  }
+}
+
+variable "ecs_max_count" {
+  description = "Maximo de tareas APP-01 para el autoescalado."
+  type        = number
+  default     = 2
+}
+
+variable "ecs_deployment_maximum_percent" {
+  description = "Techo de tareas durante el rolling update de APP-01. Con 2 tareas se requiere al menos 150."
+  type        = number
+  default     = 150
+
+  validation {
+    condition     = var.ecs_deployment_maximum_percent > 100 && var.ecs_deployment_maximum_percent <= 200
+    error_message = "ecs_deployment_maximum_percent debe estar entre 101 y 200."
   }
 }
 
@@ -160,9 +239,31 @@ variable "app_db_user" {
 }
 
 variable "enable_dr_replicas" {
-  description = "Habilita replicas DR en us-west-2 (RDS, backup, Cognito). Desactivado en demo/staging."
+  description = "Habilita recursos DR en us-west-2 para RDS, S3, Backup, Secrets Manager, ECR y, si se configura remitente, SES. No habilita replicas de Cognito."
   type        = bool
   default     = false
+}
+
+variable "worker_mfa_mode" {
+  description = "Factor MFA obligatorio para trabajadores: totp o email mediante SES."
+  type        = string
+  default     = "totp"
+
+  validation {
+    condition     = contains(["totp", "email"], var.worker_mfa_mode)
+    error_message = "worker_mfa_mode debe ser totp o email."
+  }
+}
+
+variable "worker_account_recovery" {
+  description = "Recuperacion para MFA email: admin_only o verified_phone_number; debe elegirse explicitamente."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = contains(["", "admin_only", "verified_phone_number"], var.worker_account_recovery)
+    error_message = "worker_account_recovery debe ser vacio, admin_only o verified_phone_number."
+  }
 }
 
 variable "enable_object_lock" {

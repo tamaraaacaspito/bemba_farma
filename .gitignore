@@ -5,7 +5,15 @@ node_modules/
 .env
 iac/backend.hcl
 iac/.terraform/
+iac/.build/
+iac/lambdas/layers/pg8000/python/*
+!iac/lambdas/layers/pg8000/python/.gitkeep
+iac/bootstrap/.terraform/
+__pycache__/
+*.pyc
 iac/lambda.zip
 *.tfstate
 *.tfstate.*
 /docs/
+/result*.xml
+dist/

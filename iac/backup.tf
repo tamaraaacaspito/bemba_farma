@@ -1,12 +1,12 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # iac/backup.tf  —  BembaFarma V6.2
-# AWS Backup de RDS, DynamoDB y S3 docs: vault primario (us-east-1) y copia al
+# AWS Backup de RDS, DynamoDB y S3 docs: vault primario (us-east-2) y copia al
 # vault secundario (us-west-2) solo cuando var.enable_dr_replicas = true.
 # Los objetos en DEEP_ARCHIVE no los respalda AWS Backup.
 # ─────────────────────────────────────────────────────────────────────────────
 
 locals {
-  backup_schedule          = "cron(0 * * * ? *)" # Cada hora (lámina de operación, propuesta [P])
+  backup_schedule          = "cron(0 5 * * ? *)" # Diario 00:00 Lima; la copia horaria [P] excede la cuota de 100 instantaneas RDS
   backup_primary_retention = 30                  # días
   backup_dr_retention      = 90                  # días
 }
@@ -16,6 +16,9 @@ locals {
 # respaldos de los datos operativos.
 
 data "aws_iam_policy_document" "backup_kms" {
+  #checkov:skip=CKV_AWS_109:KMS key policy requiere administracion de root y resource "*" por diseno de AWS KMS
+  #checkov:skip=CKV_AWS_111:KMS key policy requiere resource "*" para referirse a la propia llave KMS
+  #checkov:skip=CKV_AWS_356:AWS KMS key policy exige "*" en Resource (aplica unicamente a esta llave)
   statement {
     sid       = "AccountAdministration"
     effect    = "Allow"
@@ -112,7 +115,7 @@ resource "aws_backup_plan" "main" {
   name = "${local.name}-backup-plan"
 
   rule {
-    rule_name         = "respaldo-horario"
+    rule_name         = "respaldo-diario"
     target_vault_name = aws_backup_vault.primary.name
     schedule          = local.backup_schedule
 

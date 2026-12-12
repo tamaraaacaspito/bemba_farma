@@ -1,0 +1,41 @@
+# PROPUESTA DE WORKFLOW CHECKOV (NO ACTIVO EN .github/workflows/)
+# Propósito: ejecutar analisis estatico IaC en PRs y fallar ante hallazgos nuevos
+# una vez que la baseline haya sido revisada y aprobada manualmente.
+
+name: IaC Security Scan - Checkov (Proposed)
+
+on:
+  pull_request:
+    paths:
+      - "iac/**"
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  checkov:
+    name: Checkov Terraform Scan (iac/)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ejecutar Checkov sobre iac/ (falla ante hallazgos nuevos)
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: iac
+          framework: terraform
+          config_file: iac/.checkov.yaml
+          # Descomentar cuando iac/.checkov.baseline exista tras triaje manual:
+          # baseline: iac/.checkov.baseline
+          output_format: cli,sarif
+          output_file_path: console,checkov-results.sarif
+          soft_fail: false
+
+      - name: Subir resultados SARIF a GitHub Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: checkov-results.sarif
+          category: checkov-iac

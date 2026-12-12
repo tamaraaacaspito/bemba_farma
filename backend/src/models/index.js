@@ -26,6 +26,18 @@ const Alerta = require('./Alerta');
 const LogError = require('./LogError');
 const PedidoWeb = require('./PedidoWeb');
 const ClienteWeb = require('./ClienteWeb');
+const {
+    Sucursal,
+    CarritoItem,
+    ReservaStock,
+    PagoIntento,
+    Reembolso,
+    DocumentoFiscal,
+    OutboxEvento,
+    Entrega,
+    CajaSesion,
+    VentaPos
+} = require('./v6Models');
 
 // ASOCIACIONES
 Rol.hasMany(Usuario, { foreignKey: 'rol_id' });
@@ -108,6 +120,18 @@ Alerta.belongsTo(Usuario, { foreignKey: 'usuario_id' });
 ClienteWeb.hasMany(PedidoWeb, { foreignKey: 'cliente_web_id', onDelete: 'SET NULL' });
 PedidoWeb.belongsTo(ClienteWeb, { foreignKey: 'cliente_web_id', as: 'ClienteWeb' });
 
+// Asociaciones V6
+ClienteWeb.hasMany(CarritoItem, { foreignKey: 'cliente_web_id', onDelete: 'CASCADE' });
+CarritoItem.belongsTo(ClienteWeb, { foreignKey: 'cliente_web_id' });
+Producto.hasMany(CarritoItem, { foreignKey: 'producto_id' });
+CarritoItem.belongsTo(Producto, { as: 'Producto', foreignKey: 'producto_id' });
+
+PagoIntento.hasMany(Reembolso, { foreignKey: 'pago_intento_id' });
+Reembolso.belongsTo(PagoIntento, { foreignKey: 'pago_intento_id' });
+
+CajaSesion.hasMany(VentaPos, { foreignKey: 'caja_sesion_id' });
+VentaPos.belongsTo(CajaSesion, { foreignKey: 'caja_sesion_id' });
+
 const sincronizarModelos = async () => {
     try {
         await sequelize.authenticate();
@@ -126,5 +150,7 @@ module.exports = {
     sincronizarModelos,
     Rol, TipoMovimiento, EstadoOrden, EstadoFactura, EstadoGuia, EstadoLote, TipoAlerta, Categoria,
     Usuario, Producto, Proveedor, Cliente, LoteProduccion, MovimientoKardex, OrdenCompra, DetalleOrden,
-    Factura, DetalleFactura, GuiaRemision, DetalleGuia, Documento, Alerta, LogError, PedidoWeb, ClienteWeb
+    Factura, DetalleFactura, GuiaRemision, DetalleGuia, Documento, Alerta, LogError, PedidoWeb, ClienteWeb,
+    Sucursal, CarritoItem, ReservaStock, PagoIntento, Reembolso, DocumentoFiscal, OutboxEvento,
+    Entrega, CajaSesion, VentaPos
 };

@@ -24,6 +24,24 @@ resource "aws_ecr_repository" "app_01" {
   tags = { Name = local.app_name }
 }
 
+resource "aws_ecr_replication_configuration" "dr" {
+  count = var.enable_dr_replicas ? 1 : 0
+
+  replication_configuration {
+    rule {
+      destination {
+        region      = "us-west-2"
+        registry_id = local.account_id
+      }
+
+      repository_filter {
+        filter      = local.app_name
+        filter_type = "PREFIX_MATCH"
+      }
+    }
+  }
+}
+
 resource "aws_ecr_lifecycle_policy" "app_01" {
   repository = aws_ecr_repository.app_01.name
 
@@ -175,6 +193,7 @@ data "aws_iam_policy_document" "app01_task" {
       "cognito-idp:AdminCreateUser",
       "cognito-idp:AdminUpdateUserAttributes",
       "cognito-idp:AdminDisableUser",
+      "cognito-idp:AdminUserGlobalSignOut",
       "cognito-idp:AdminEnableUser",
       "cognito-idp:AdminDeleteUser",
       "cognito-idp:AdminAddUserToGroup",
@@ -210,8 +229,8 @@ resource "aws_iam_role_policy" "app_01_task" {
   policy = data.aws_iam_policy_document.app01_task.json
 }
 
-#checkov:skip=CKV_AWS_91:Access logs del ALB pendientes de policy del bucket en PR5
 resource "aws_lb" "internal" {
+  #checkov:skip=CKV2_AWS_20:Excepcion de diseno V6 HTTP privado VPC Link -> NLB -> ALB interno sin IP publica
   name                       = "${local.name}-alb-int"
   internal                   = true
   load_balancer_type         = "application"
@@ -222,10 +241,19 @@ resource "aws_lb" "internal" {
   desync_mitigation_mode     = "defensive"
   idle_timeout               = 60
 
+  access_logs {
+    bucket  = aws_s3_bucket.alb_logs.id
+    prefix  = "alb-int"
+    enabled = true
+  }
+
+  depends_on = [aws_s3_bucket_policy.alb_logs]
+
   tags = { Name = "${local.name}-alb-int" }
 }
 
 resource "aws_lb_target_group" "app_01" {
+  #checkov:skip=CKV_AWS_378:Excepcion de diseno V6 HTTP privado ALB interno -> APP-01 puerto 8080 en subredes privadas
   name                 = "${local.name}-app-01-tg"
   port                 = local.app_port
   protocol             = "HTTP"
@@ -247,8 +275,9 @@ resource "aws_lb_target_group" "app_01" {
   tags = { Name = "${local.name}-app-01-tg" }
 }
 
-#checkov:skip=CKV_AWS_2:HTTP privado VPC Link -> ALB interno, excepcion de diseno
 resource "aws_lb_listener" "internal" {
+  #checkov:skip=CKV_AWS_2:Excepcion de diseno V6 HTTP privado VPC Link -> NLB -> ALB interno puerto 80 sin exposicion publica
+  #checkov:skip=CKV_AWS_103:Listener HTTP privado interno; TLS 1.2+ se exige en CloudFront y API Gateway
   load_balancer_arn = aws_lb.internal.arn
   port              = 80
   protocol          = "HTTP"
@@ -365,7 +394,7 @@ resource "aws_ecs_service" "app_01" {
 
   health_check_grace_period_seconds  = 60
   deployment_minimum_healthy_percent = 100
-  deployment_maximum_percent         = 125
+  deployment_maximum_percent         = var.ecs_deployment_maximum_percent
   wait_for_steady_state              = false
 
   deployment_circuit_breaker {
@@ -373,7 +402,43 @@ resource "aws_ecs_service" "app_01" {
     rollback = true
   }
 
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
+
   depends_on = [aws_lb_listener.internal]
 
   tags = { Name = local.app_name }
+}
+
+resource "aws_appautoscaling_target" "app_01" {
+  service_namespace  = "ecs"
+  resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.app_01.name}"
+  scalable_dimension = "ecs:service:DesiredCount"
+  min_capacity       = var.ecs_min_count
+  max_capacity       = var.ecs_max_count
+
+  lifecycle {
+    precondition {
+      condition     = var.ecs_min_count <= var.ecs_desired_count && var.ecs_desired_count <= var.ecs_max_count
+      error_message = "Se requiere ecs_min_count <= ecs_desired_count <= ecs_max_count."
+    }
+  }
+}
+
+resource "aws_appautoscaling_policy" "app_01_cpu" {
+  name               = "${local.app_name}-cpu"
+  policy_type        = "TargetTrackingScaling"
+  service_namespace  = aws_appautoscaling_target.app_01.service_namespace
+  resource_id        = aws_appautoscaling_target.app_01.resource_id
+  scalable_dimension = aws_appautoscaling_target.app_01.scalable_dimension
+
+  target_tracking_scaling_policy_configuration {
+    predefined_metric_specification {
+      predefined_metric_type = "ECSServiceAverageCPUUtilization"
+    }
+    target_value       = 60
+    scale_out_cooldown = 60
+    scale_in_cooldown  = 300
+  }
 }

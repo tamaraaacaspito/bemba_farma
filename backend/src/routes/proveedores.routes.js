@@ -13,5 +13,6 @@ router.use(auth);
 
 router.get('/', ctrl.listar);
 router.post('/', requireRol('ADMIN', 'ALMACEN'), ctrl.crear);
+router.patch('/:id', requireRol('ADMIN', 'ALMACEN'), ctrl.actualizar);
 
 module.exports = router;

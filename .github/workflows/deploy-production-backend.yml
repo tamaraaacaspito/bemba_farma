@@ -1,28 +1,234 @@
-name: Deploy Production - Backend Node.js
+name: Deploy Production - Backend e IaC (prod)
 
-run-name: ${{ github.actor }} - Desplegando Backend a Producción
+run-name: ${{ github.actor }} - Desplegando APP-01 e IaC a Producción
 
 on:
-  workflow_run:
-    workflows: ["CI - Backend Node.js"]
-    types:
-      - completed
-    branches:
-      - main 
+  workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: Confirmar ejecucion del flujo de produccion (requiere aprobacion de entorno)
+        type: boolean
+        default: false
+      deploy_app01_image:
+        description: Construir y publicar imagen ARM64 de APP-01 en ECR; desmarcar en el primer despliegue, antes de que exista el repositorio
+        type: boolean
+        default: true
+      rollback_image_digest:
+        description: Opcional. Digest sha256:... existente en ECR para rollback controlado sin rebuild
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: terraform-prod
+  cancel-in-progress: false
 
 jobs:
-  desplegar-backend-prod:
+  build-image:
+    name: Build & Push APP-01 Prod (ARM64 + Digest Inmutable)
+    if: github.ref == 'refs/heads/main' && inputs.confirm_deploy && (inputs.deploy_app01_image || inputs.rollback_image_digest != '')
     runs-on: ubuntu-latest
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    environment: prod-plan
+    outputs:
+      image_uri: ${{ steps.resolve.outputs.image_uri }}
+      image_digest: ${{ steps.resolve.outputs.image_digest }}
     steps:
       - name: Checkout del repositorio
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
 
-      - name: Preparar infraestructura AWS
-        run: echo "Verificando estado de la infraestructura de producción en AWS."
+      - name: Configurar credenciales AWS via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Publicar Backend
-        run: echo "Desplegando versión estable de Node.js en AWS."
+      - name: Login en Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Pruebas de humo
-        run: echo "Ejecutando verificaciones de respuesta rápida en producción."
+      - name: Preparar QEMU para ARM64
+        if: inputs.rollback_image_digest == ''
+        uses: docker/setup-qemu-action@v3
+
+      - name: Configurar Docker Buildx
+        if: inputs.rollback_image_digest == ''
+        uses: docker/setup-buildx-action@v3
+
+      - name: Construir y publicar imagen ARM64 con tag inmutable
+        if: inputs.rollback_image_digest == ''
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/bembafarma-prod-app-01:sha-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Resolver URI inmutable por digest
+        id: resolve
+        shell: bash
+        run: |
+          REPO="${{ steps.ecr.outputs.registry }}/bembafarma-prod-app-01"
+          if [ -n "${{ inputs.rollback_image_digest }}" ]; then
+            DIGEST="${{ inputs.rollback_image_digest }}"
+          else
+            DIGEST="${{ steps.build.outputs.digest }}"
+          fi
+
+          if [[ ! "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "Digest invalido: $DIGEST (se esperaba sha256:<64 hex>)"
+            exit 1
+          fi
+
+          echo "image_digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "image_uri=${REPO}@${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "Imagen inmutable prod: ${REPO}@${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
+
+  plan:
+    name: Terraform Plan (prod)
+    needs: [build-image]
+    if: always() && (needs.build-image.result == 'success' || needs.build-image.result == 'skipped') && github.ref == 'refs/heads/main' && inputs.confirm_deploy
+    runs-on: ubuntu-latest
+    environment: prod-plan
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+      TF_VAR_db_password: ${{ secrets.TF_VAR_db_password }}
+      TF_VAR_ses_sender_email: ${{ vars.SES_SENDER_EMAIL }}
+      TF_VAR_enable_deletion_protection: "true"
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar credenciales AWS via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Instalar Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+
+      - name: Verificar secreto de base de datos y perfil de produccion
+        run: |
+          if [ -z "$TF_VAR_db_password" ]; then
+            echo "Falta el secreto TF_VAR_db_password en el entorno prod."
+            exit 1
+          fi
+          if [ ! -f iac/production.tfvars ]; then
+            echo "Falta iac/production.tfvars (generar desde iac/production.tfvars.example con valores reales de entorno)."
+            exit 1
+          fi
+
+      - name: Construir Lambda Layer pg8000 (Python puro)
+        run: |
+          python3 -m pip install --no-compile --upgrade \
+            -r iac/lambdas/layers/pg8000/requirements.txt \
+            -t iac/lambdas/layers/pg8000/python
+
+      - name: Init (backend remoto prod con lockfile nativo S3)
+        run: >
+          terraform -chdir=iac init -input=false
+          -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          -backend-config="key=bembafarma/prod/terraform.tfstate"
+          -backend-config="region=${{ vars.AWS_REGION }}"
+          -backend-config="encrypt=true"
+          -backend-config="kms_key_id=${{ vars.TF_STATE_KMS_KEY_ARN }}"
+          -backend-config="use_lockfile=true"
+
+      - name: Validate
+        run: terraform -chdir=iac validate
+
+      - name: Plan con digest inmutable de APP-01
+        shell: bash
+        run: |
+          IMAGE_URI="${{ needs.build-image.outputs.image_uri }}"
+          if [ -n "$IMAGE_URI" ]; then
+            terraform -chdir=iac plan -input=false \
+              -var-file="production.tfvars" \
+              -var="app_image_uri=${IMAGE_URI}" \
+              -var='app_container_command=[]' \
+              -out=tfplan
+          else
+            terraform -chdir=iac plan -input=false -var-file="production.tfvars" -out=tfplan
+          fi
+
+      - name: Exportar resumen legible del plan para revision
+        run: |
+          terraform -chdir=iac show -no-color tfplan > iac/tfplan.txt
+          echo "### Plan de Produccion listo para aprobacion" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Imagen inmutable: \`${{ needs.build-image.outputs.image_uri }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar plan binario cifrado en el bucket de estado
+        run: aws s3 cp iac/tfplan "s3://${{ vars.TF_STATE_BUCKET }}/plans/prod/${{ github.run_id }}/tfplan" --sse aws:kms --sse-kms-key-id "${{ vars.TF_STATE_KMS_KEY_ARN }}"
+
+      - name: Subir artefacto tfplan y paquetes ZIP construidos
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-prod-${{ github.run_id }}
+          path: |
+            iac/tfplan.txt
+            iac/.build/**
+          include-hidden-files: true
+          retention-days: 5
+
+  apply:
+    name: Terraform Apply (Solo Plan Aprobado - prod)
+    needs: [plan]
+    if: github.ref == 'refs/heads/main' && inputs.confirm_deploy
+    runs-on: ubuntu-latest
+    # Configurar Required Reviewers en GitHub Environment "prod"
+    environment: prod
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+      TF_VAR_db_password: ${{ secrets.TF_VAR_db_password }}
+      TF_VAR_ses_sender_email: ${{ vars.SES_SENDER_EMAIL }}
+      TF_VAR_enable_deletion_protection: "true"
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar credenciales AWS via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Instalar Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+
+      - name: Descargar tfplan revisado y aprobado
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-prod-${{ github.run_id }}
+          path: iac
+
+      - name: Descargar plan binario cifrado del bucket de estado
+        run: aws s3 cp "s3://${{ vars.TF_STATE_BUCKET }}/plans/prod/${{ github.run_id }}/tfplan" iac/tfplan
+
+      - name: Init (backend remoto prod)
+        run: >
+          terraform -chdir=iac init -input=false
+          -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          -backend-config="key=bembafarma/prod/terraform.tfstate"
+          -backend-config="region=${{ vars.AWS_REGION }}"
+          -backend-config="encrypt=true"
+          -backend-config="kms_key_id=${{ vars.TF_STATE_KMS_KEY_ARN }}"
+          -backend-config="use_lockfile=true"
+
+      - name: Aplicar exclusivamente el plan aprobado (sin comandos aws ecs)
+        run: terraform -chdir=iac apply -input=false tfplan
