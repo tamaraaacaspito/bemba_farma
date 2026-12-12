@@ -277,7 +277,7 @@ resource "aws_security_group" "lambda_egress" {
 resource "aws_security_group" "rds_proxy" {
   #checkov:skip=CKV2_AWS_5:Falso positivo Checkov; el Security Group esta adjunto a aws_db_proxy.main en database.tf
   name        = "${local.name}-sg-rds-proxy"
-  description = "RDS Proxy — acepta 5432 desde Lambdas"
+  description = "RDS Proxy - acepta 5432 desde Lambdas"
   vpc_id      = aws_vpc.main.id
   tags        = { Name = "${local.name}-sg-rds-proxy" }
 }
@@ -285,7 +285,7 @@ resource "aws_security_group" "rds_proxy" {
 # sg-rds: PostgreSQL Engine
 resource "aws_security_group" "rds" {
   name        = "${local.name}-sg-rds"
-  description = "PostgreSQL — acepta 5432 solo desde RDS Proxy"
+  description = "PostgreSQL - acepta 5432 solo desde RDS Proxy"
   vpc_id      = aws_vpc.main.id
   tags        = { Name = "${local.name}-sg-rds" }
 }
@@ -293,7 +293,7 @@ resource "aws_security_group" "rds" {
 # sg-redis: ElastiCache Redis
 resource "aws_security_group" "redis" {
   name        = "${local.name}-sg-redis"
-  description = "Redis — acepta 6379 desde Lambdas cache"
+  description = "Redis - acepta 6379 desde Lambdas cache"
   vpc_id      = aws_vpc.main.id
   tags        = { Name = "${local.name}-sg-redis" }
 }
@@ -301,7 +301,7 @@ resource "aws_security_group" "redis" {
 # sg-vpce: VPC Interface Endpoints (SQS, Secrets Manager)
 resource "aws_security_group" "vpce" {
   name        = "${local.name}-sg-vpce"
-  description = "VPC Interface Endpoints — acepta 443 desde Lambdas"
+  description = "VPC Interface Endpoints - acepta 443 desde Lambdas"
   vpc_id      = aws_vpc.main.id
   tags        = { Name = "${local.name}-sg-vpce" }
 }

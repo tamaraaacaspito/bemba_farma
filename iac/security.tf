@@ -328,7 +328,7 @@ resource "aws_cloudwatch_log_group" "waf_regional" {
 
 resource "aws_wafv2_web_acl" "regional" {
   name        = "${local.name}-waf-regional"
-  description = "WAF REGIONAL — protege API Gateway"
+  description = "WAF REGIONAL - protege API Gateway"
   scope       = "REGIONAL"
 
   default_action {
@@ -448,7 +448,7 @@ resource "aws_cloudwatch_log_group" "waf_global" {
 
 resource "aws_wafv2_web_acl" "global" {
   name        = "${local.name}-waf-global"
-  description = "WAF GLOBAL — protege CloudFront (rutas /interno/*)"
+  description = "WAF GLOBAL - protege CloudFront en rutas internas"
   scope       = "CLOUDFRONT"
 
   default_action {
