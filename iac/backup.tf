@@ -6,7 +6,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 locals {
-  backup_schedule          = "cron(0 * * * ? *)" # Cada hora (lámina de operación, propuesta [P])
+  backup_schedule          = "cron(0 5 * * ? *)" # Diario 00:00 Lima; la copia horaria [P] excede la cuota de 100 instantaneas RDS
   backup_primary_retention = 30                  # días
   backup_dr_retention      = 90                  # días
 }
@@ -115,7 +115,7 @@ resource "aws_backup_plan" "main" {
   name = "${local.name}-backup-plan"
 
   rule {
-    rule_name         = "respaldo-horario"
+    rule_name         = "respaldo-diario"
     target_vault_name = aws_backup_vault.primary.name
     schedule          = local.backup_schedule
 
