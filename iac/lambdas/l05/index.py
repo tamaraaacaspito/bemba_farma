@@ -140,7 +140,7 @@ def release_expired_reservations(
             )
             cur.execute(
                 """
-                UPDATE producto
+                UPDATE productos
                 SET stock_actual = stock_actual + %s
                 WHERE id = %s
                 """,

@@ -10,16 +10,17 @@ const despachoController = require('../controllers/despachoController');
 const clientesWebController = require('../controllers/clientesWebController');
 const kardexController = require('../controllers/kardexController');
 
+const ecommerceV6 = require('../controllers/ecommerceV6Controller');
+const deliveryV6 = require('../controllers/deliveryV6Controller');
+const posComprasV6 = require('../controllers/posComprasV6Controller');
+const adminFiscalV6 = require('../controllers/adminFiscalV6Controller');
+
 const router = express.Router();
 
-const noImplementado = (caso) => (_req, res) =>
-    res.status(501).json({
-        error: 'Caso de uso aun no implementado en APP-01',
-        caso
-    });
-
+// ─── Público (sin sesión) ────────────────────────────────────────────────────
 router.use('/publico', require('./productos.public'));
 
+// ─── Clientes autenticados (/clientes/*) ─────────────────────────────────────
 router.post('/clientes/registro', clientesWebController.registro);
 router.post('/clientes/login', clientesWebController.login);
 router.get('/clientes/perfil', autenticarClienteWeb, clientesWebController.perfil);
@@ -33,19 +34,20 @@ router.get('/clientes/pedidos', autenticarClienteWeb, (req, res, next) => {
     req.params.clienteId = req.clienteWeb.id;
     return pedidosWebController.historialPorCliente(req, res, next);
 });
-router.post('/clientes/pedidos/:id/cancelacion', autenticarClienteWeb, noImplementado('F26 cancelar pedido'));
+router.post('/clientes/pedidos/:id/cancelacion', autenticarClienteWeb, ecommerceV6.cancelarPedido);
 
-router.get('/clientes/carrito', autenticarClienteWeb, noImplementado('F03 consultar carrito'));
-router.post('/clientes/carrito', autenticarClienteWeb, noImplementado('F04 agregar al carrito'));
-router.delete('/clientes/carrito/:itemId', autenticarClienteWeb, noImplementado('F05 quitar del carrito'));
+router.get('/clientes/carrito', autenticarClienteWeb, ecommerceV6.consultarCarrito);
+router.post('/clientes/carrito', autenticarClienteWeb, ecommerceV6.agregarAlCarrito);
+router.delete('/clientes/carrito/:itemId', autenticarClienteWeb, ecommerceV6.quitarDelCarrito);
 
-router.post('/clientes/reservas', autenticarClienteWeb, noImplementado('F06 reservar stock'));
-router.post('/clientes/cotizaciones', autenticarClienteWeb, noImplementado('F09 cotizacion'));
-router.post('/clientes/pagos', autenticarClienteWeb, noImplementado('F11 intento de pago'));
+router.post('/clientes/reservas', autenticarClienteWeb, ecommerceV6.reservarStock);
+router.post('/clientes/cotizaciones', autenticarClienteWeb, ecommerceV6.crearCotizacion);
+router.post('/clientes/pagos', autenticarClienteWeb, ecommerceV6.crearIntentoPago);
 
-router.get('/clientes/delivery/:id', autenticarClienteWeb, noImplementado('F15 seguimiento de entrega'));
-router.get('/clientes/documentos/:id/descarga', autenticarClienteWeb, noImplementado('F20 descarga firmada'));
+router.get('/clientes/delivery/:id', autenticarClienteWeb, ecommerceV6.seguirDeliveryCliente);
+router.get('/clientes/documentos/:id/descarga', autenticarClienteWeb, ecommerceV6.descargarDocumentoCliente);
 
+// ─── Gestión interna (/gestion/*) ────────────────────────────────────────────
 router.use('/gestion/productos', require('./productos'));
 router.use('/gestion/kardex', require('./kardex'));
 router.use('/gestion/compras', require('./ordenes.routes'));
@@ -65,33 +67,44 @@ router.use('/gestion/ia', require('./ia'));
 router.post('/gestion/inventario/ajustes', auth, requireRol('ADMIN'), kardexController.ajuste);
 router.get('/gestion/pedidos', auth, pedidosWebController.listar);
 router.post('/gestion/pedidos/:id/preparacion', auth, requireRol('ADMIN', 'ALMACEN'), despachoController.despacharPedido);
-router.patch('/gestion/delivery/:id/estado', auth, requireRol('ADMIN', 'ALMACEN'), noImplementado('F16 iniciar traslado'));
 
-router.get('/gestion/delivery/asignadas', auth, noImplementado('F35 entregas asignadas'));
-router.get('/gestion/delivery/:id', auth, noImplementado('F15 consultar entrega'));
-router.put('/gestion/delivery/:id/asignacion', auth, requireRol('ADMIN', 'ALMACEN'), noImplementado('F17 asignar repartidor'));
-router.post('/gestion/delivery/:id/otp/solicitar', auth, noImplementado('F36 solicitar OTP'));
-router.post('/gestion/delivery/:id/otp/verificar', auth, noImplementado('F36 verificar OTP'));
+// Delivery y OTP (F15, F16, F17, F35, F36)
+router.get('/gestion/delivery/asignadas', auth, deliveryV6.listarAsignadas);
+router.get('/gestion/delivery/:id', auth, deliveryV6.consultarEntrega);
+router.put('/gestion/delivery/:id/asignacion', auth, requireRol('ADMIN', 'ALMACEN'), deliveryV6.asignarRepartidor);
+router.patch('/gestion/delivery/:id/estado', auth, requireRol('ADMIN', 'ALMACEN'), deliveryV6.actualizarEstadoEntrega);
+router.post('/gestion/delivery/:id/otp/solicitar', auth, deliveryV6.solicitarOtp);
+router.post('/gestion/delivery/:id/otp/verificar', auth, deliveryV6.verificarOtp);
 
-router.post('/gestion/ventas', auth, requireRol('ADMIN', 'ALMACEN'), noImplementado('F10 venta POS'));
-router.post('/gestion/ventas/:id/devolucion', auth, requireRol('ADMIN', 'ALMACEN'), noImplementado('F30 devolucion POS'));
-router.post('/gestion/cajas/apertura', auth, requireRol('ADMIN', 'ALMACEN'), noImplementado('F28 apertura de caja'));
-router.post('/gestion/cajas/:id/cierre', auth, requireRol('ADMIN', 'ALMACEN'), noImplementado('F29 cierre de caja'));
+// Ventas POS y Caja (F10, F28, F29, F30)
+router.post('/gestion/ventas', auth, requireRol('ADMIN', 'ALMACEN'), posComprasV6.registrarVentaPos);
+router.post('/gestion/ventas/:id/devolucion', auth, requireRol('ADMIN', 'ALMACEN'), posComprasV6.devolverVentaPos);
+router.post('/gestion/cajas/apertura', auth, requireRol('ADMIN', 'ALMACEN'), posComprasV6.abrirCaja);
+router.post('/gestion/cajas/:id/cierre', auth, requireRol('ADMIN', 'ALMACEN'), posComprasV6.cerrarCaja);
 
-router.post('/gestion/compras/:id/recepcion', auth, requireRol('ADMIN', 'ALMACEN'), noImplementado('F14 recepcion de compra'));
-router.post('/gestion/compras/:id/aprobacion', auth, requireRol('ADMIN', 'ALMACEN'), noImplementado('F32 aprobacion de compra'));
-router.post('/gestion/compras/:id/cancelacion', auth, requireRol('ADMIN', 'ALMACEN'), noImplementado('F33 cancelacion de compra'));
+// Compras ciclo completo (F14, F32, F33)
+router.post('/gestion/compras/:id/recepcion', auth, requireRol('ADMIN', 'ALMACEN'), posComprasV6.recibirCompra);
+router.post('/gestion/compras/:id/aprobacion', auth, requireRol('ADMIN', 'ALMACEN'), posComprasV6.aprobarCompra);
+router.post('/gestion/compras/:id/cancelacion', auth, requireRol('ADMIN', 'ALMACEN'), posComprasV6.cancelarCompra);
 
-router.put('/gestion/productos/:id/precio', auth, requireRol('ADMIN'), noImplementado('F22 precio/promocion'));
-router.put('/gestion/productos/:id/ficha', auth, requireRol('ADMIN'), noImplementado('F23 publicar ficha'));
+// Catálogo avanzado (F22, F23)
+router.put('/gestion/productos/:id/precio', auth, requireRol('ADMIN'), adminFiscalV6.actualizarPrecioProducto);
+router.put('/gestion/productos/:id/ficha', auth, requireRol('ADMIN'), adminFiscalV6.publicarFichaProducto);
 
-router.post('/gestion/pagos/:id/reembolso', auth, requireRol('ADMIN'), noImplementado('F12 reembolso durable'));
-router.get('/gestion/documentos/:id/descarga', auth, noImplementado('F20 descarga firmada'));
-router.get('/gestion/fiscal/:id', auth, noImplementado('F40 consultar documento fiscal'));
-router.post('/gestion/fiscal/:id/correccion', auth, requireRol('ADMIN'), noImplementado('F40 correccion fiscal'));
+// Pagos, Documentos firmados y Fiscal (F12, F20, F40)
+router.post('/gestion/pagos/:id/reembolso', auth, requireRol('ADMIN'), adminFiscalV6.autorizarReembolso);
+router.get('/gestion/documentos/:id/descarga', auth, adminFiscalV6.descargarDocumentoGestion);
+router.get('/gestion/fiscal/:id', auth, adminFiscalV6.consultarDocumentoFiscal);
+router.post('/gestion/fiscal/:id/correccion', auth, requireRol('ADMIN'), adminFiscalV6.corregirDocumentoFiscal);
 
-router.use('/gestion/sucursales', auth, requireRol('ADMIN'), noImplementado('F37 sucursales'));
-router.use('/gestion/roles', auth, requireRol('ADMIN'), noImplementado('F39 roles'));
+// Maestros: Sucursales y Roles (F37, F39)
+router.get('/gestion/sucursales', auth, requireRol('ADMIN'), adminFiscalV6.listarSucursales);
+router.post('/gestion/sucursales', auth, requireRol('ADMIN'), adminFiscalV6.crearSucursal);
+router.patch('/gestion/sucursales/:id', auth, requireRol('ADMIN'), adminFiscalV6.actualizarSucursal);
+
+router.get('/gestion/roles', auth, requireRol('ADMIN'), adminFiscalV6.listarRoles);
+router.post('/gestion/roles', auth, requireRol('ADMIN'), adminFiscalV6.crearRol);
+router.patch('/gestion/roles/:id', auth, requireRol('ADMIN'), adminFiscalV6.actualizarRol);
 
 router.use('/auth', require('./auth'));
 
