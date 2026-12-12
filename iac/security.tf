@@ -209,12 +209,12 @@ data "aws_iam_policy_document" "cognito_mrk" {
     condition {
       test     = "ArnLike"
       variable = "aws:SourceArn"
-      values   = ["arn:aws:cognito-idp:us-east-1:${local.account_id}:userpool/*", "arn:aws:cognito-idp:us-west-2:${local.account_id}:userpool/*"]
+      values   = ["arn:aws:cognito-idp:${var.aws_region}:${local.account_id}:userpool/*", "arn:aws:cognito-idp:us-west-2:${local.account_id}:userpool/*"]
     }
     condition {
       test     = "ArnLike"
       variable = "kms:EncryptionContext:aws:cognito-idp:userpool-arn"
-      values   = ["arn:aws:cognito-idp:us-east-1:${local.account_id}:userpool/*", "arn:aws:cognito-idp:us-west-2:${local.account_id}:userpool/*"]
+      values   = ["arn:aws:cognito-idp:${var.aws_region}:${local.account_id}:userpool/*", "arn:aws:cognito-idp:us-west-2:${local.account_id}:userpool/*"]
     }
   }
   statement {
@@ -234,7 +234,7 @@ data "aws_iam_policy_document" "cognito_mrk" {
     condition {
       test     = "ArnLike"
       variable = "aws:SourceArn"
-      values   = ["arn:aws:cognito-idp:us-east-1:${local.account_id}:userpool/*", "arn:aws:cognito-idp:us-west-2:${local.account_id}:userpool/*"]
+      values   = ["arn:aws:cognito-idp:${var.aws_region}:${local.account_id}:userpool/*", "arn:aws:cognito-idp:us-west-2:${local.account_id}:userpool/*"]
     }
   }
   # Operaciones efectuadas a traves del servicio Cognito por identidades de la cuenta.
@@ -255,7 +255,7 @@ data "aws_iam_policy_document" "cognito_mrk" {
     condition {
       test     = "StringEquals"
       variable = "kms:ViaService"
-      values   = ["cognito-idp.us-east-1.amazonaws.com", "cognito-idp.us-west-2.amazonaws.com"]
+      values   = ["cognito-idp.${var.aws_region}.amazonaws.com", "cognito-idp.us-west-2.amazonaws.com"]
     }
   }
   statement {
@@ -275,12 +275,12 @@ data "aws_iam_policy_document" "cognito_mrk" {
     condition {
       test     = "StringEquals"
       variable = "kms:ViaService"
-      values   = ["cognito-idp.us-east-1.amazonaws.com", "cognito-idp.us-west-2.amazonaws.com"]
+      values   = ["cognito-idp.${var.aws_region}.amazonaws.com", "cognito-idp.us-west-2.amazonaws.com"]
     }
     condition {
       test     = "StringLike"
       variable = "kms:EncryptionContext:aws:cognito-idp:userpool-arn"
-      values   = ["arn:aws:cognito-idp:us-east-1:${local.account_id}:userpool/*", "arn:aws:cognito-idp:us-west-2:${local.account_id}:userpool/*"]
+      values   = ["arn:aws:cognito-idp:${var.aws_region}:${local.account_id}:userpool/*", "arn:aws:cognito-idp:us-west-2:${local.account_id}:userpool/*"]
     }
   }
 
@@ -288,8 +288,8 @@ data "aws_iam_policy_document" "cognito_mrk" {
 resource "aws_kms_key" "cognito" {
   lifecycle {
     precondition {
-      condition     = var.aws_region == "us-east-1"
-      error_message = "La clave primaria Cognito debe estar en us-east-1."
+      condition     = var.aws_region != "us-west-2"
+      error_message = "La region primaria debe ser distinta a la region DR (us-west-2)."
     }
   }
   description             = "${local.name} Cognito multi-region primary"

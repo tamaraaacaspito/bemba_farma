@@ -1,7 +1,7 @@
 variable "aws_region" {
   description = "Region primaria de AWS donde vive el bucket de estado de Terraform."
   type        = string
-  default     = "us-east-1"
+  default     = "us-east-2"
 }
 
 variable "dr_region" {

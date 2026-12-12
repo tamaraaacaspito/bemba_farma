@@ -61,7 +61,7 @@ test('Cognito has a separate multiregion primary and replica', () => {
 
 test('Cognito KMS policies scope pool ARNs to both selected regions', () => {
   assert.doesNotMatch(security, /arn:aws:cognito-idp:\*:/);
-  assert.match(security, /arn:aws:cognito-idp:us-east-1:/);
+  assert.match(security, /arn:aws:cognito-idp:\$\{var\.aws_region\}:/);
   assert.match(security, /arn:aws:cognito-idp:us-west-2:/);
 });
 
