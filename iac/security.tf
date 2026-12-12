@@ -671,6 +671,37 @@ data "aws_iam_policy_document" "cloudtrail_s3" {
       values   = ["arn:aws:cloudtrail:${var.aws_region}:${local.account_id}:trail/${local.name}-trail"]
     }
   }
+
+  statement {
+    sid     = "AllowS3ServerAccessLogs"
+    effect  = "Allow"
+    actions = ["s3:PutObject"]
+    resources = [
+      "${aws_s3_bucket.logs.arn}/alb-logs-access/*",
+      "${aws_s3_bucket.logs.arn}/web-ecommerce/*",
+      "${aws_s3_bucket.logs.arn}/web-interno/*",
+      "${aws_s3_bucket.logs.arn}/docs/*"
+    ]
+    principals {
+      type        = "Service"
+      identifiers = ["logging.s3.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values = [
+        aws_s3_bucket.alb_logs.arn,
+        aws_s3_bucket.web_ecommerce.arn,
+        aws_s3_bucket.web_interno.arn,
+        aws_s3_bucket.docs.arn
+      ]
+    }
+  }
 }
 
 resource "aws_s3_bucket_policy" "logs_cloudtrail" {

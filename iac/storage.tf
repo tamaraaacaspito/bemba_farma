@@ -108,6 +108,7 @@ resource "aws_s3_bucket_logging" "alb_logs" {
   bucket        = aws_s3_bucket.alb_logs.id
   target_bucket = aws_s3_bucket.logs.id
   target_prefix = "alb-logs-access/"
+  depends_on    = [aws_s3_bucket_policy.logs_cloudtrail]
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
@@ -205,6 +206,7 @@ resource "aws_s3_bucket_logging" "web_ecommerce" {
   bucket        = aws_s3_bucket.web_ecommerce.id
   target_bucket = aws_s3_bucket.logs.id
   target_prefix = "web-ecommerce/"
+  depends_on    = [aws_s3_bucket_policy.logs_cloudtrail]
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "web_ecommerce" {
@@ -256,6 +258,7 @@ resource "aws_s3_bucket_logging" "web_interno" {
   bucket        = aws_s3_bucket.web_interno.id
   target_bucket = aws_s3_bucket.logs.id
   target_prefix = "web-interno/"
+  depends_on    = [aws_s3_bucket_policy.logs_cloudtrail]
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "web_interno" {
@@ -311,6 +314,7 @@ resource "aws_s3_bucket_logging" "docs" {
   bucket        = aws_s3_bucket.docs.id
   target_bucket = aws_s3_bucket.logs.id
   target_prefix = "docs/"
+  depends_on    = [aws_s3_bucket_policy.logs_cloudtrail]
 }
 
 locals {
