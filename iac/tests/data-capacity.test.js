@@ -18,3 +18,9 @@ test('Production profile uses diagram instance classes', () => {
   assert.match(production, /db_instance_class\s*=\s*"db\.r6g\.xlarge"/);
   assert.match(production, /redis_node_type\s*=\s*"cache\.r6g\.large"/);
 });
+
+test('PostgreSQL caps max_connections at 400 so the proxy budget of 280 holds', () => {
+  const group = fs.readFileSync(path.join(__dirname, '..', 'database.tf'), 'utf8')
+    .split('resource "aws_db_parameter_group" "main"')[1].split('\n}')[0];
+  assert.match(group, /name\s*=\s*"max_connections"\s*\n\s*value\s*=\s*"400"\s*\n\s*apply_method\s*=\s*"pending-reboot"/);
+});

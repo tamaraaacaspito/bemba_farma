@@ -182,6 +182,12 @@ resource "aws_db_parameter_group" "main" {
     value = "1"
   }
 
+  parameter {
+    name         = "max_connections"
+    value        = "400"
+    apply_method = "pending-reboot"
+  }
+
   tags = { Name = "${local.name}-postgres16-params" }
 }
 
